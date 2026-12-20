@@ -3,7 +3,7 @@ name: autolurk
 services:
   autolurk:
     build: .
-    image: autolurk
+    image: ghcr.io/rakijah/autolurk:${AUTOLURK_TAG:-latest}
     container_name: autolurk
     restart: unless-stopped
     ports:
