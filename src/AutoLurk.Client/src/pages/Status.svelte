@@ -1,0 +1,449 @@
+<script lang="ts">
+  import { ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Pause, PinOff, Play, Plus } from '@lucide/svelte';
+  import Avatar from '../components/Avatar.svelte';
+  import Login from '../components/Login.svelte';
+  import Menu from '../components/Menu.svelte';
+  import PointsBadges from '../components/PointsBadges.svelte';
+  import Spinner from '../components/Spinner.svelte';
+  import { errorText, get, send } from '../lib/api';
+  import { formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
+  import { toast, toastError } from '../lib/toasts.svelte';
+  import type { Channel, ClaimedDrop, OutsideWatch, Settings, Status } from '../lib/types';
+
+  const SHORT_HISTORY = 8;
+
+  let { status }: { status: Status } = $props();
+
+  let history = $state.raw<ClaimedDrop[] | null>(null);
+  let settings = $state.raw<Settings | null>(null);
+  let showAll = $state(false);
+  let error = $state('');
+
+  const historyRevision = $derived(status.historyRevision);
+  const inventoryRevision = $derived(status.inventoryRevision);
+  const progress = $derived(status.progress);
+  const priorityOnly = $derived(settings?.priorityMode === 'priorityOnly');
+  const listEmpty = $derived(priorityOnly && settings?.priority.length === 0);
+  const hasDropSlot = $derived(status.watching.some((c) => c.reason === 'drop'));
+  const stateClass = $derived(
+    status.error ? 'bad' : status.login.authorizeUrl || status.paused ? 'warn' : status.state === 'active' ? 'good' : 'muted',
+  );
+
+  $effect(() => {
+    void historyRevision;
+    get<ClaimedDrop[]>('history').then(
+      (drops) => (history = drops),
+      (e) => (error = errorText(e)),
+    );
+  });
+
+  $effect(() => {
+    void inventoryRevision;
+    get<{ settings: Settings }>('settings').then(
+      (result) => (settings = result.settings),
+      (e) => (error = errorText(e)),
+    );
+  });
+
+  // Channels being added to the points list.
+  let adding = $state.raw<number[]>([]);
+
+  /** @returns True if it worked. */
+  async function run(method: 'POST' | 'PUT' | 'DELETE', path: string, done?: string) {
+    try {
+      await send(method, path);
+      if (done) toast(done);
+      return true;
+    } catch (e) {
+      toastError(errorText(e));
+      return false;
+    }
+  }
+
+  async function addChannel(watch: OutsideWatch, button: HTMLButtonElement) {
+    // Disabling the button takes its focus away; it gets it back afterwards, if it is still shown.
+    const hadFocus = document.activeElement === button;
+    adding = [...adding, watch.channelId];
+    await run('PUT', `points-channels/${watch.channelId}`, `${watch.name} added to channel points`);
+    adding = adding.filter((id) => id !== watch.channelId);
+    if (hadFocus) requestAnimationFrame(() => button.isConnected && button.focus());
+  }
+
+  function reasonText(channel: Channel) {
+    switch (channel.reason) {
+      case 'drop':
+        return 'Mining a drop';
+      case 'streak':
+        return 'Keeping a watch streak';
+      default:
+        return 'Channel points';
+    }
+  }
+
+  function outsideText(watch: OutsideWatch) {
+    if (watch.kind === 'drop') return 'Your drop progress is counted on this channel instead.';
+    return status.dropPausedOutside
+      ? 'Drop progress is paused while it is open, because Twitch counts drops on only one stream. Close it to continue.'
+      : 'Earning channel points elsewhere. AutoLurk watches one channel less while it is open.';
+  }
+
+  function channelText(channel: Channel) {
+    if (channel.online) return channel.game ?? 'No game';
+    return channel.pending ? 'Coming online' : 'Offline';
+  }
+</script>
+
+<div class="row spread">
+  <div class="grow">
+    <p class="state {stateClass}" role="status">{status.status}</p>
+    {#if status.lastUpdated}
+      <p class="small muted">Campaigns updated {formatDateTime(status.lastUpdated)}</p>
+    {/if}
+  </div>
+  {#if status.paused}
+    <button class="primary" onclick={() => run('POST', 'resume')}>
+      <Play size={16} aria-hidden="true" />Resume mining
+    </button>
+  {:else if status.login.loggedIn}
+    <button title="Suspends all mining and disconnects all websockets" onclick={() => run('POST', 'pause')}>
+      <Pause size={16} aria-hidden="true" />Pause mining
+    </button>
+  {/if}
+</div>
+
+{#if status.error}
+  <section class="panel">
+    <h2 class="bad">Error</h2>
+    <p class="wrap">{status.error}</p>
+  </section>
+{/if}
+
+{#if status.login.authorizeUrl}
+  <Login authorizeUrl={status.login.authorizeUrl} />
+{/if}
+
+{#if error}
+  <p class="bad" role="alert">{error}</p>
+{/if}
+
+{#if status.attention.length > 0}
+  <section class="panel">
+    <h2>Needs your action</h2>
+    <ul class="list">
+      {#each status.attention as item (item.dropId)}
+        <li class="item">
+          <div class="grow">
+            <p class="wrap">{item.rewards}</p>
+            <p class="small muted wrap">{item.campaign}, {item.game}</p>
+          </div>
+          <a class="button" href={item.url} target="_blank" rel="noreferrer">
+            {item.kind === 'claimReward' ? 'Claim on Twitch' : 'Link account'}
+            <ExternalLink size={16} aria-hidden="true" />
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
+{#snippet slotChannel(channel: Channel | null, login: string, name: string, avatarUrl: string | null, add?: OutsideWatch)}
+  <div class="item">
+    <Avatar url={avatarUrl} size={40} />
+    <div class="grow">
+      <a href="https://www.twitch.tv/{login}" target="_blank" rel="noreferrer" class="name" title={name}>{name}</a>
+      {#if channel}<div class="small muted wrap">{channelText(channel)}</div>{/if}
+    </div>
+    {#if add}
+      {const busy = $derived(adding.includes(add.channelId))}
+      <button aria-busy={busy} disabled={busy} onclick={(e) => addChannel(add, e.currentTarget)}>
+        {#if busy}<Spinner label="Adding" />{:else}<Plus size={16} aria-hidden="true" />{/if}Add channel
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet unpin()}
+  <button onclick={() => run('DELETE', 'pin', 'Campaign unpinned')}><PinOff size={16} aria-hidden="true" />Unpin</button>
+{/snippet}
+
+{#snippet dropDetails()}
+  {#if progress}
+    <div class="drop">
+      <div class="item">
+        {#if progress.benefits[0]?.imageUrl}
+          <img src={progress.benefits[0].imageUrl} alt="" width="64" height="64" />
+        {/if}
+        <div class="grow">
+          <h3 class="wrap">{progress.rewards}</h3>
+          <p class="muted wrap">{progress.game}, {progress.campaign}</p>
+          <p class="small muted">Expires {formatDateTime(progress.endsAt)}</p>
+        </div>
+      </div>
+      <div class="meter">
+        <div class="row spread">
+          <span id="drop-progress">Drop: {formatPercent(progress.dropProgress)}</span>
+          <span class="muted">{progress.currentMinutes} of {progress.requiredMinutes} min</span>
+        </div>
+        <progress value={progress.dropProgress} aria-labelledby="drop-progress"></progress>
+      </div>
+      <div class="meter">
+        <div class="row spread">
+          <span id="campaign-progress">Campaign: {progress.claimedDrops} of {progress.totalDrops} drops claimed</span>
+          <span class="muted">{formatMinutes(progress.campaignRemainingMinutes)} left</span>
+        </div>
+        <progress value={progress.campaignProgress} aria-labelledby="campaign-progress"></progress>
+      </div>
+      <div class="row">
+        <Menu
+          label="Ignore…"
+          items={[
+            { label: 'Ignore drop', onselect: () => run('PUT', `drops/${progress.dropId}/ignore`, 'Drop ignored') },
+            {
+              label: 'Ignore campaign',
+              onselect: () => run('PUT', `campaigns/${progress.campaignId}/ignore`, 'Campaign ignored'),
+            },
+          ]}
+        >
+          {#snippet icon()}<EyeOff size={16} aria-hidden="true" />{/snippet}
+        </Menu>
+        {#if status.pinned}{@render unpin()}{/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet badges(channel: Channel | null)}
+  {#if channel && (channel.points !== null || channel.streak !== null)}
+    <div class="pills"><PointsBadges {channel} /></div>
+  {/if}
+{/snippet}
+
+<div class="grid">
+  {#each [0, 1] as index (index)}
+    {const channel = $derived(status.watching[index])}
+    {const outside = $derived(index === 1 ? status.outside : [])}
+    {const dropHere = $derived(channel?.reason === 'drop' || (index === 0 && !hasDropSlot))}
+    <section class={['panel slot', { outside: outside.length > 0 }]}>
+      <h2>Watch slot {index + 1}</h2>
+      {#if outside.length > 0}
+        {#each outside as watch (watch.kind + watch.login)}
+          {@render slotChannel(watch.channel, watch.login, watch.name, watch.avatarUrl, watch.inPointsList ? undefined : watch)}
+          <p class="warn">Watched externally</p>
+          {@render badges(watch.channel)}
+          <p class="small muted wrap">{outsideText(watch)}</p>
+        {/each}
+      {:else if channel}
+        {@render slotChannel(channel, channel.login, channel.name, channel.avatarUrl)}
+        <p class={['wrap', { good: channel.reason === 'drop' }]}>{reasonText(channel)}</p>
+        {@render badges(channel)}
+      {:else}
+        <p class="muted">No channel to watch</p>
+      {/if}
+      {#if dropHere}
+        {#if channel?.reason === 'drop'}
+          {@render dropDetails()}
+        {:else if status.login.loggedIn && !status.paused && listEmpty}
+          <p>The priority list is empty. <a href="#settings">Add games or change what to mine</a></p>
+        {:else if status.login.loggedIn && !status.paused && priorityOnly}
+          <p>No drop is being mined. Only games in the priority list are mined. <a href="#settings">Change what to mine</a></p>
+        {/if}
+        {#if status.pinned && !(channel?.reason === 'drop' && progress)}
+          <!-- Pinned, but nothing of it is being mined yet. -->
+          <div class="item">
+            <p class="grow wrap">Pinned: {status.pinned.name} ({status.pinned.game})</p>
+            {@render unpin()}
+          </div>
+        {/if}
+      {/if}
+    </section>
+  {/each}
+  <section class="panel">
+    <h2>Channels</h2>
+    {#if status.channels.length > 0}
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Channel</th>
+            <th scope="col" class="number">Viewers</th>
+            <th scope="col"><span class="visually-hidden">Action</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each status.channels as channel (channel.id)}
+            <tr>
+              <td>
+                <div class="item">
+                  <Avatar url={channel.avatarUrl} size={24} />
+                  <div class="grow">
+                    <a href="https://www.twitch.tv/{channel.login}" target="_blank" rel="noreferrer" class="wrap">
+                      {channel.name}
+                    </a>
+                    <PointsBadges {channel} />
+                    <div class="small muted wrap">{channelText(channel)}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="number">{channel.viewers === null ? '' : formatNumber(channel.viewers)}</td>
+              <td class="action">
+                {#if channel.watching}
+                  <span class="good">Watching</span>
+                {:else}
+                  <button
+                    disabled={!channel.online || status.paused}
+                    aria-label="Watch {channel.name}"
+                    onclick={() => run('POST', `channels/${channel.id}/watch`)}
+                  >
+                    <Eye size={16} aria-hidden="true" />Watch
+                  </button>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else}
+      <p class="muted">No channels.</p>
+    {/if}
+  </section>
+
+  <section class="panel">
+    <h2>Claimed drops</h2>
+    {#if history && history.length > 0}
+      <ul class="list">
+        {#each showAll ? history : history.slice(0, SHORT_HISTORY) as drop (drop.id)}
+          <li class="item">
+            {#if drop.imageUrl}
+              <img src={drop.imageUrl} alt="" width="40" height="40" loading="lazy" />
+            {/if}
+            <div class="grow">
+              <p class="wrap">{drop.rewards}</p>
+              <p class="small muted wrap">{drop.game}, {formatDateTime(drop.claimedAt)}</p>
+            </div>
+          </li>
+        {/each}
+      </ul>
+      {#if history.length > SHORT_HISTORY}
+        <button onclick={() => (showAll = !showAll)}>
+          {#if showAll}
+            <ChevronUp size={16} aria-hidden="true" />Show fewer
+          {:else}
+            <ChevronDown size={16} aria-hidden="true" />Show all {history.length}
+          {/if}
+        </button>
+      {/if}
+    {:else if history}
+      <p class="muted">No drops claimed yet.</p>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .state {
+    font-size: 1.0625rem;
+    font-weight: 600;
+  }
+
+  /* Two equal columns, so the panels below line up with the watch slots. */
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+
+  @media (width >= 40rem) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .slot {
+    gap: 0.5rem;
+  }
+
+  /* The pills bring their own leading gap for use after a name. */
+  .pills {
+    margin-inline-start: -0.375rem;
+  }
+
+  .slot.outside {
+    border-color: var(--warn);
+  }
+
+  .drop {
+    display: grid;
+    gap: 0.75rem;
+    margin-block-start: 0.25rem;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .grow {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .name {
+    display: block;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .list > li + li {
+    margin-block-start: 0.625rem;
+    padding-block-start: 0.625rem;
+    border-block-start: 1px solid var(--border);
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  img {
+    object-fit: contain;
+    flex: none;
+  }
+
+  .meter {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  table {
+    inline-size: 100%;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 0.5rem 0;
+    border-block-end: 1px solid var(--border);
+    text-align: start;
+  }
+
+  tr:last-child td {
+    border-block-end: 0;
+  }
+
+  th {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+
+  .number {
+    padding-inline: 0.75rem;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .action {
+    inline-size: 5.5rem;
+    text-align: end;
+  }
+</style>

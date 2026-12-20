@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "AutoLurk.Web": {
+      "commandName": "Project",
+      "applicationUrl": "http://localhost:5080",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "AUTOLURK_DATA": "data"
+      }
+    }
+  }
+}

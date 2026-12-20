@@ -1,0 +1,14 @@
+*
+!Directory.Build.props
+!src/AutoLurk.Core
+!src/AutoLurk.Client
+!src/AutoLurk.Web
+**/bin
+**/obj
+**/node_modules
+src/AutoLurk.Web/wwwroot
+src/AutoLurk.Web/data
+**/settings.json
+**/session.json
+**/history.json
+**/notifications.json

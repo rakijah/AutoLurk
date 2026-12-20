@@ -1,0 +1,31 @@
+name: autolurk
+
+services:
+  autolurk:
+    build: .
+    image: autolurk
+    container_name: autolurk
+    restart: unless-stopped
+    ports:
+      - "${AUTOLURK_BIND:+${AUTOLURK_BIND}:}${AUTOLURK_PORT:-8080}:8080"
+    environment:
+      AllowedHosts: ${AUTOLURK_HOSTS:-*}
+      TZ: ${AUTOLURK_TZ:-UTC}
+      DOTNET_gcServer: 0
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  data:

@@ -1,0 +1,230 @@
+export type MinerState = 'default' | 'idle' | 'active' | 'maintenance' | 'error';
+
+export interface Benefit {
+  name: string;
+  kind: 'badge' | 'emote' | 'gameItem';
+  imageUrl: string;
+}
+
+export interface Progress {
+  campaignId: string;
+  dropId: string;
+  game: string;
+  campaign: string;
+  imageUrl: string;
+  campaignProgress: number;
+  claimedDrops: number;
+  totalDrops: number;
+  campaignRemainingMinutes: number;
+  rewards: string;
+  benefits: Benefit[];
+  dropProgress: number;
+  currentMinutes: number;
+  requiredMinutes: number;
+  endsAt: string;
+}
+
+export interface Attention {
+  kind: 'claimReward' | 'linkAccount';
+  dropId: string;
+  rewards: string;
+  campaign: string;
+  game: string;
+  url: string;
+}
+
+export interface Channel {
+  id: string;
+  name: string;
+  login: string;
+  game: string | null;
+  viewers: number | null;
+  online: boolean;
+  pending: boolean;
+  drops: boolean;
+  restricted: boolean;
+  watching: boolean;
+  reason: 'none' | 'drop' | 'streak' | 'points' | null;
+  points: number | null;
+  streak: StreakState | null;
+  streakCount: number | null;
+  avatarUrl: string | null;
+}
+
+export type StreakState = 'unknown' | 'pending' | 'earned' | 'missed' | 'notGiven' | 'disabled';
+
+export interface OutsideWatch {
+  channelId: number;
+  login: string;
+  name: string;
+  kind: 'drop' | 'points';
+  avatarUrl: string | null;
+  channel: Channel | null;
+  inPointsList: boolean;
+}
+
+export interface Status {
+  state: MinerState;
+  status: string;
+  paused: boolean;
+  lastUpdated: string | null;
+  error: string | null;
+  login: {
+    status: string;
+    loggedIn: boolean;
+    username: string | null;
+    expiresAt: string | null;
+    authorizeUrl: string | null;
+  };
+  progress: Progress | null;
+  pinned: { id: string; name: string; game: string } | null;
+  attention: Attention[];
+  channels: Channel[];
+  watching: Channel[];
+  pointsChannels: Channel[];
+  outside: OutsideWatch[];
+  dropPausedOutside: boolean;
+  websockets: { number: number; status: string; topics: number }[];
+  inventoryRevision: number;
+  historyRevision: number;
+  logRevision: number;
+  pointsRevision: number;
+}
+
+export type DropStatus =
+  | 'progress'
+  | 'upcoming'
+  | 'readyToClaim'
+  | 'linkToClaim'
+  | 'claimOnTwitch'
+  | 'earned'
+  | 'claimed'
+  | 'unavailable'
+  | 'unknown'
+  | 'ignored';
+
+export interface Drop {
+  id: string;
+  name: string;
+  benefits: Benefit[];
+  currentMinutes: number;
+  requiredMinutes: number;
+  progress: number;
+  status: DropStatus;
+  ignored: boolean;
+  startsAt: string;
+  endsAt: string;
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  game: string;
+  imageUrl: string;
+  linkUrl: string;
+  linked: boolean;
+  needsLink: boolean;
+  hasBadgeOrEmote: boolean;
+  isReward: boolean;
+  isChannelBadge: boolean;
+  status: 'active' | 'upcoming' | 'expired';
+  startsAt: string;
+  endsAt: string;
+  finished: boolean;
+  excluded: boolean;
+  ignored: boolean;
+  pinned: boolean;
+  canPin: boolean;
+  channelCount: number;
+  channelNames: string[];
+  channel: { name: string; login: string; checked: boolean; online: boolean; sameGame: boolean } | null;
+  drops: Drop[];
+}
+
+export interface ClaimedDrop {
+  id: string;
+  claimedAt: string;
+  game: string;
+  campaign: string;
+  rewards: string;
+  imageUrl: string;
+}
+
+export interface LogEntry {
+  time: string;
+  message: string;
+}
+
+export interface Settings {
+  mineBadges: boolean;
+  mineEmotes: boolean;
+  mineGameItems: boolean;
+  availableDropsCheck: boolean;
+  priorityMode: 'priorityOnly' | 'endingSoonest' | 'lowAvailabilityFirst';
+  priority: string[];
+  exclude: string[];
+  badgeChannels: ChannelEntry[];
+  pointsChannels: PointsChannelOptions[];
+  searchIntervalMinutes: number;
+  campaignUpdateMinutes: number;
+  stallTimeoutMinutes: number;
+}
+
+/** A Twitch channel by ID, with what Twitch reported last. */
+export interface ChannelEntry {
+  id: number;
+  login: string;
+  name: string | null;
+  avatarUrl: string | null;
+}
+
+export interface PointsChannelOptions extends ChannelEntry {
+  points: boolean;
+  streak: boolean;
+  badge: boolean;
+}
+
+export interface PointsChannel {
+  id: number;
+  state: 'notChecked' | 'notFound' | 'offline' | 'live';
+  points: number | null;
+}
+
+export interface EarnedPoints {
+  login: string;
+  name: string;
+  total: number;
+  watching: number;
+  streaks: number;
+  bonus: number;
+  other: number;
+  streaksKept: number;
+  firstEarned: string;
+  lastEarned: string;
+  avatarUrl: string | null;
+}
+
+export interface BadgeChannel {
+  id: number;
+  state: 'notChecked' | 'notFound' | 'noBadge' | 'upcoming' | 'active' | 'earned';
+  currentMinutes: number;
+  requiredMinutes: number;
+  startsAt: string | null;
+  endsAt: string | null;
+}
+
+export type AlertType = 'login' | 'error' | 'stale' | 'outside' | 'claimReward' | 'linkAccount' | 'claimed';
+
+export interface Notifications {
+  url: string;
+  hasToken: boolean;
+  disabled: AlertType[];
+}
+
+export interface Account {
+  id: string;
+  username: string | null;
+  loggedIn: boolean;
+  state: MinerState;
+  avatarUrl: string | null;
+}
