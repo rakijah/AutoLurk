@@ -178,6 +178,11 @@ export interface ChannelEntry {
   avatarUrl: string | null;
 }
 
+export interface Category {
+  name: string;
+  boxArtUrl: string | null;
+}
+
 export interface PointsChannelOptions extends ChannelEntry {
   points: boolean;
   streak: boolean;

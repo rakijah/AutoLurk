@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import { Reorder } from '../lib/reorder.svelte';
   import { toast, toastError } from '../lib/toasts.svelte';
+  import type { Category } from '../lib/types';
   import Avatar from './Avatar.svelte';
   import Spinner from './Spinner.svelte';
 
@@ -10,6 +11,7 @@
     title,
     names,
     suggestions = [],
+    search,
     ordered = false,
     inputLabel = 'Category name',
     emptyText = 'No categories.',
@@ -25,7 +27,9 @@
   }: {
     title: string;
     names: string[];
-    suggestions?: string[];
+    /** Offered in the dropdown before the search results. */
+    suggestions?: Category[];
+    search?: (query: string) => Promise<Category[]>;
     ordered?: boolean;
     inputLabel?: string;
     emptyText?: string;
@@ -51,11 +55,103 @@
   let addButton = $state<HTMLButtonElement>();
   const reorder = new Reorder(() => names, (next) => onchange(next), (name) => label(name));
 
+  const hasDropdown = $derived(suggestions.length > 0 || search !== undefined);
+  let open = $state(false);
+  let active = $state(-1);
+  let results = $state.raw<Category[]>([]);
+  let searching = $state(false);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let searchRun = 0;
+
+  const options = $derived.by(() => {
+    const typed = input.trim().toLowerCase();
+    const taken = new Set(names.map((n) => n.toLowerCase()));
+    const shown: Category[] = [];
+    for (const category of [...suggestions.filter((s) => s.name.toLowerCase().includes(typed)), ...results]) {
+      const key = category.name.toLowerCase();
+      if (taken.has(key)) continue;
+      taken.add(key);
+      shown.push(category);
+    }
+    return shown;
+  });
+  const expanded = $derived(open && (options.length > 0 || searching));
+
+  function typed() {
+    invalid = false;
+    open = true;
+    active = -1;
+    if (!search) return;
+    clearTimeout(searchTimer);
+    const query = input.trim();
+    const run = ++searchRun;
+    if (query.length < 2) {
+      results = [];
+      searching = false;
+      return;
+    }
+    searching = true;
+    searchTimer = setTimeout(async () => {
+      let found: Category[] = [];
+      try {
+        found = await search(query);
+      } catch {
+        // The typed name can still be added.
+      }
+      if (run !== searchRun) return;
+      results = found;
+      searching = false;
+    }, 300);
+  }
+
+  function clearInput() {
+    input = '';
+    clearTimeout(searchTimer);
+    searchRun++;
+    results = [];
+    searching = false;
+  }
+
+  function close() {
+    open = false;
+    active = -1;
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (!hasDropdown) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      open = true;
+      if (options.length === 0) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      active = (active + step + options.length + 1) % (options.length + 1);
+      if (active === options.length) active = -1;
+    } else if (event.key === 'Enter' && expanded && options[active] !== undefined) {
+      event.preventDefault();
+      pick(options[active]!);
+    } else if (event.key === 'Escape' && expanded) {
+      event.preventDefault();
+      close();
+    }
+  }
+
+  function pick(category: Category) {
+    input = category.name;
+    close();
+    void addTyped();
+  }
+
   async function add(event: SubmitEvent) {
     event.preventDefault();
+    await addTyped();
+  }
+
+  async function addTyped() {
     if (busy) return;
     const typed = input.trim();
-    const matched = suggestions.find((s) => s.toLowerCase() === typed.toLowerCase()) ?? typed;
+    const known = [...suggestions, ...results];
+    const matched = known.find((s) => s.name.toLowerCase() === typed.toLowerCase())?.name ?? typed;
+    close();
     // Disabling the button takes its focus away; it gets it back afterwards.
     const hadFocus = document.activeElement === addButton;
     busy = true;
@@ -69,10 +165,10 @@
     }
     if (names.includes(name)) {
       if (notify) toastError(`${label(name)} is already in the list`);
-      input = '';
+      clearInput();
       return;
     }
-    input = '';
+    clearInput();
     if (!name) return;
     onchange([...names, name]);
     if (notify) toast(`${label(name)} added to ${title.toLowerCase()}`);
@@ -136,23 +232,52 @@
   {/if}
   <form onsubmit={add} aria-busy={busy}>
     <label class="visually-hidden" for="{id}-input">{inputLabel}</label>
-    <input
-      id="{id}-input"
-      list={suggestions.length > 0 ? `${id}-options` : undefined}
-      bind:value={input}
-      placeholder={inputLabel}
-      autocomplete="off"
-      required
-      aria-invalid={invalid ? true : undefined}
-      oninput={() => (invalid = false)}
-    />
-    {#if suggestions.length > 0}
-      <datalist id="{id}-options">
-        {#each suggestions.filter((s) => !names.includes(s)) as name (name)}
-          <option value={name}></option>
-        {/each}
-      </datalist>
-    {/if}
+    <div class="combo">
+      <input
+        id="{id}-input"
+        bind:value={input}
+        placeholder={inputLabel}
+        autocomplete="off"
+        required
+        role={hasDropdown ? 'combobox' : undefined}
+        aria-autocomplete={hasDropdown ? 'list' : undefined}
+        aria-expanded={hasDropdown ? expanded : undefined}
+        aria-controls={hasDropdown ? `${id}-listbox` : undefined}
+        aria-activedescendant={expanded && active >= 0 ? `${id}-option-${active}` : undefined}
+        aria-invalid={invalid ? true : undefined}
+        oninput={hasDropdown ? typed : () => (invalid = false)}
+        onkeydown={keydown}
+        onfocus={() => hasDropdown && (open = true)}
+        onblur={close}
+        onclick={() => hasDropdown && (open = true)}
+      />
+      {#if hasDropdown}
+        <ul id="{id}-listbox" role="listbox" aria-label={inputLabel} class="options" hidden={!expanded}>
+          {#each options as category, i (category.name)}
+            <!-- The input handles the keyboard, as in the ARIA combobox pattern. -->
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <li
+              id="{id}-option-{i}"
+              role="option"
+              aria-selected={i === active}
+              class={{ active: i === active }}
+              onpointerdown={(e) => e.preventDefault()}
+              onclick={() => pick(category)}
+            >
+              <span class="art">
+                {#if category.boxArtUrl}
+                  <img src={category.boxArtUrl} alt="" loading="lazy" referrerpolicy="no-referrer" />
+                {/if}
+              </span>
+              <span class="wrap">{category.name}</span>
+            </li>
+          {/each}
+          {#if searching}
+            <li class="status muted" aria-live="polite"><Spinner label="Searching" /> Searching Twitch…</li>
+          {/if}
+        </ul>
+      {/if}
+    </div>
     <button bind:this={addButton} class="icon" aria-label="Add" title="Add" disabled={busy}>
       {#if busy}<Spinner label="Looking up" />{:else}<Plus size={16} aria-hidden="true" />{/if}
     </button>
@@ -255,5 +380,71 @@
   form {
     display: flex;
     gap: 0.5rem;
+  }
+
+  .combo {
+    position: relative;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .combo input {
+    inline-size: 100%;
+  }
+
+  .options {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: calc(100% + 0.25rem);
+    z-index: 10;
+    max-block-size: 20rem;
+    overflow-y: auto;
+    padding: 0.25rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.25);
+  }
+
+  .options li {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0.25rem 0.5rem;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .options li.active,
+  .options li:not(.status):hover {
+    background: var(--bg);
+  }
+
+  .options li.active {
+    outline: 1px solid var(--accent);
+  }
+
+  .options .status {
+    cursor: default;
+  }
+
+  .art {
+    flex: none;
+    inline-size: 26px;
+    block-size: 36px;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .art:empty {
+    border: 1px dashed var(--border);
+  }
+
+  .art img {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
   }
 </style>

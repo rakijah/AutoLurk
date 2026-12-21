@@ -173,6 +173,10 @@ public static class GqlQueries
         "UsersById",
         "query UsersById($ids: [ID!]) { users(ids: $ids) { id login displayName profileImageURL(width: 70) } }");
 
+    public static GqlOperation SearchCategories { get; } = GqlOperation.FromQuery(
+        "SearchCategories",
+        "query SearchCategories($query: String!) { searchCategories(query: $query, first: 10) { edges { node { id name displayName boxArtURL(width: 52, height: 72) } } } }");
+
     public static GqlOperation NotificationsDelete { get; } = new(
         "OnsiteNotifications_DeleteNotification",
         "13d463c831f28ffe17dccf55b3148ed8b3edbbd0ebadd56352f1ff0160616816");

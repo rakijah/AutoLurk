@@ -168,6 +168,26 @@ public sealed class Miner(AppSettings settings, AccountPaths paths)
         return users;
     }
 
+    /// <summary>Twitch categories matching a search, named like campaigns name their game.</summary>
+    public async Task<List<(string Name, string? BoxArtUrl)>> SearchCategoriesAsync(string query, CancellationToken ct)
+    {
+        var operation = GqlQueries.SearchCategories.WithVariables(new JsonObject { ["query"] = query });
+        JsonArray? edges = null;
+        // Twitch sometimes answers with empty data; a second try usually works.
+        for (var attempt = 1; edges is null; attempt++)
+        {
+            var response = (await Twitch.AnonymousGqlAsync([operation], ct)).FirstOrDefault();
+            edges = response?["data"]?["searchCategories"]?["edges"] as JsonArray;
+            if (edges is null && attempt == 2)
+                throw new GqlException($"Category search failed: {response?.ToJsonString()}");
+        }
+        return edges.Objects()
+            .Select(e => e["node"])
+            .OfType<JsonObject>()
+            .Select(node => (new Game(node).Name, node.StrOrNull("boxArtURL")))
+            .ToList();
+    }
+
     /// <summary>Looks up the avatar of the logged-in account, retried at each inventory fetch until it worked once per run.</summary>
     private async Task FetchOwnAvatarAsync(CancellationToken ct)
     {

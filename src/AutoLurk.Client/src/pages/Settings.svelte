@@ -3,12 +3,14 @@
   import { onMount } from 'svelte';
   import GameList from '../components/GameList.svelte';
   import { errorText, get, send } from '../lib/api';
+  import { searchCategories } from '../lib/categories';
   import { channelKey, channelLabel, lookUpChannel } from '../lib/channels';
   import { formatDateTime, formatNumber } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type {
     AlertType,
     BadgeChannel,
+    Category,
     ChannelEntry,
     Notifications,
     PointsChannel,
@@ -20,7 +22,7 @@
   let { status }: { status: Status } = $props();
 
   let settings = $state.raw<Settings | null>(null);
-  let games = $state.raw<string[]>([]);
+  let games = $state.raw<Category[]>([]);
   let badgeChannels = $state.raw<BadgeChannel[]>([]);
   let pointsChannels = $state.raw<PointsChannel[]>([]);
   let error = $state('');
@@ -45,7 +47,7 @@
 
   type SettingsResponse = {
     settings: Settings;
-    games: string[];
+    games: Category[];
     badgeChannels: BadgeChannel[];
     pointsChannels: PointsChannel[];
   };
@@ -301,6 +303,7 @@
         ordered
         names={settings.priority}
         suggestions={games}
+        search={searchCategories}
         onchange={(priority) => update({ priority })}
       />
       <GameList
@@ -308,6 +311,7 @@
         title="Blacklist"
         names={settings.exclude}
         suggestions={games}
+        search={searchCategories}
         onchange={(exclude) => update({ exclude })}
       />
     </section>

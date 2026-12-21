@@ -22,4 +22,5 @@ namespace AutoLurk.Web;
 [JsonSerializable(typeof(LoginRequest))]
 [JsonSerializable(typeof(PinRequest))]
 [JsonSerializable(typeof(ChannelEntryDto))]
+[JsonSerializable(typeof(List<CategoryDto>))]
 internal sealed partial class WebJsonContext : JsonSerializerContext;

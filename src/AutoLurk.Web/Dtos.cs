@@ -167,9 +167,11 @@ public sealed record PointsChannelOptionsDto(
     bool Streak = true,
     bool Badge = true);
 
+public sealed record CategoryDto(string Name, string? BoxArtUrl);
+
 public sealed record SettingsResponse(
     SettingsDto Settings,
-    IReadOnlyList<string> Games,
+    IReadOnlyList<CategoryDto> Games,
     IReadOnlyList<BadgeChannelDto> BadgeChannels,
     IReadOnlyList<PointsChannelDto> PointsChannels);
 

@@ -95,6 +95,9 @@ internal static class DtoMapper
     public static ChannelEntryDto ChannelEntry(ChannelEntry entry) =>
         new(entry.Id, entry.Login, entry.Name, HttpUrl(entry.AvatarUrl ?? "") is { Length: > 0 } url ? url : null);
 
+    public static CategoryDto Category(string name, string? boxArtUrl) =>
+        new(name, HttpUrl(boxArtUrl ?? "") is { Length: > 0 } url ? url : null);
+
     public static string? Avatar(string login, Miner miner) =>
         miner.Avatars.GetValueOrDefault(login) is { } url && HttpUrl(url) is { Length: > 0 } valid ? valid : null;
 
