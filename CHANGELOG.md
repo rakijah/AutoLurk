@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-21
+
 ### Breaking
 
 - AutoLurk is rewritten in Go. Data from 1.x has to be migrated once, see the 2.0.0 release notes. The `compose.yaml` file changed, download it again
