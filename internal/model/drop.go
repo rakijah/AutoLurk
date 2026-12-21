@@ -330,14 +330,7 @@ func (d *Drop) RewardActive() bool {
 }
 
 func (d *Drop) updateRealMinutes(delta int) {
-	if d.RealCurrentMinutes+delta < 0 {
-		d.RealCurrentMinutes = 0
-	}
-	if d.RealCurrentMinutes+delta < d.RequiredMinutes {
-		d.RealCurrentMinutes += delta
-	} else {
-		d.RealCurrentMinutes = d.RequiredMinutes
-	}
+	d.RealCurrentMinutes = min(max(d.RealCurrentMinutes+delta, 0), d.RequiredMinutes)
 	d.ExtraCurrentMinutes = 0
 }
 
