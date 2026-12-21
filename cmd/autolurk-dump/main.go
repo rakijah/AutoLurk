@@ -1,4 +1,4 @@
-// Command autolurk-dump logs in to Twitch and prints the raw inventory and campaign responses, for development.
+// Command autolurk-dump logs in to Twitch and prints the raw inventory, campaign, reward campaign and channel progress responses, for development.
 package main
 
 import (
@@ -18,9 +18,10 @@ import (
 
 func main() {
 	session := flag.String("session", "session.json", "session file, created on first login")
+	channel := flag.String("channel", "", "channel login to also print the campaign progress for")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := run(ctx, *session)
+	err := run(ctx, *session, *channel)
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -28,7 +29,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, sessionPath string) error {
+func run(ctx context.Context, sessionPath, channel string) error {
 	login := twitch.NewLogin()
 	prompted := ""
 	login.OnUpdate = func() {
@@ -46,17 +47,44 @@ func run(ctx context.Context, sessionPath string) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "Logged in as", login.State().Username)
-	responses, err := client.GQL(ctx, twitch.Inventory, twitch.Campaigns)
+	ops := []twitch.Op{twitch.Inventory, twitch.Campaigns, twitch.RewardCampaigns}
+	if channel != "" {
+		id, err := channelID(ctx, client, channel)
+		if err != nil {
+			return err
+		}
+		ops = append(ops, twitch.ChannelCampaignsProgress.With(twitch.Vars{"channelID": id}))
+	}
+	responses, err := client.GQL(ctx, ops...)
 	if err != nil {
 		return err
 	}
-	out := map[string]jsontext.Value{"inventory": responses[0], "campaigns": responses[1]}
+	out := map[string]jsontext.Value{"inventory": responses[0], "campaigns": responses[1], "rewardCampaigns": responses[2]}
+	if channel != "" {
+		out["channelProgress"] = responses[3]
+	}
 	encoded, err := jsonIndent(out)
 	if err != nil {
 		return err
 	}
 	_, err = os.Stdout.Write(encoded)
 	return err
+}
+
+func channelID(ctx context.Context, client *twitch.Client, login string) (string, error) {
+	responses, err := client.GQL(ctx, twitch.UsersByLogin.With(twitch.Vars{"logins": []string{login}}))
+	if err != nil {
+		return "", err
+	}
+	data, _ := twitch.Decode[struct {
+		Users []*struct {
+			ID string `json:"id"`
+		} `json:"users"`
+	}](responses[0])
+	if len(data.Users) == 0 || data.Users[0] == nil {
+		return "", fmt.Errorf("there is no channel named %s", login)
+	}
+	return data.Users[0].ID, nil
 }
 
 func readRedirect(login *twitch.Login, authorizeURL string) {
