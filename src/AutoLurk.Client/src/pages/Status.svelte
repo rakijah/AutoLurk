@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronUp, ExternalLink, Eye, EyeOff, Pause, PinOff, Play, Plus } from '@lucide/svelte';
+  import { ChevronDown, ChevronUp, Eye, EyeOff, Pause, PinOff, Play, Plus } from '@lucide/svelte';
   import Avatar from '../components/Avatar.svelte';
   import Login from '../components/Login.svelte';
   import Menu from '../components/Menu.svelte';
@@ -124,26 +124,6 @@
 
 {#if error}
   <p class="bad" role="alert">{error}</p>
-{/if}
-
-{#if status.attention.length > 0}
-  <section class="panel">
-    <h2>Needs your action</h2>
-    <ul class="list">
-      {#each status.attention as item (item.dropId)}
-        <li class="item">
-          <div class="grow">
-            <p class="wrap">{item.rewards}</p>
-            <p class="small muted wrap">{item.campaign}, {item.game}</p>
-          </div>
-          <a class="button" href={item.url} target="_blank" rel="noreferrer">
-            {item.kind === 'claimReward' ? 'Claim on Twitch' : 'Link account'}
-            <ExternalLink size={16} aria-hidden="true" />
-          </a>
-        </li>
-      {/each}
-    </ul>
-  </section>
 {/if}
 
 {#snippet slotChannel(channel: Channel | null, login: string, name: string, avatarUrl: string | null, add?: OutsideWatch)}

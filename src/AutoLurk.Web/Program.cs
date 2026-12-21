@@ -23,7 +23,6 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     [
         new CamelCaseEnumConverter<MinerActivity>(),
         new CamelCaseEnumConverter<OutsideKind>(),
-        new CamelCaseEnumConverter<AttentionKind>(),
         new CamelCaseEnumConverter<WatchReason>(),
         new CamelCaseEnumConverter<StreakState>(),
         new CamelCaseEnumConverter<CampaignStatus>(),
