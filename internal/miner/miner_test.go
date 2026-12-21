@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -429,6 +430,60 @@ func TestBadgeCheckAfterRun(t *testing.T) {
 				t.Error("the badge check is still pending")
 			}
 		})
+	})
+}
+
+func TestRequestedStepIsKept(t *testing.T) {
+	tests := []struct {
+		name      string
+		requested []State
+		next      State
+		want      State
+	}{
+		{"none", nil, ChannelSwitch, ChannelSwitch},
+		{"during another step", []State{InventoryFetch}, ChannelSwitch, InventoryFetch},
+		{"before a lower request", []State{InventoryFetch, ChannelSwitch}, ChannelSwitch, InventoryFetch},
+		{"covered by the next step", []State{ChannelSwitch}, GamesUpdate, GamesUpdate},
+	}
+	for _, tt := range tests {
+		m := newTestMiner(t)
+		for _, s := range tt.requested {
+			m.changeState(s)
+		}
+		m.next(tt.next)
+		m.applyRequests()
+		if m.state != tt.want {
+			t.Errorf("%s: state = %v, want %v", tt.name, m.state, tt.want)
+		}
+		m.next(Idle)
+		m.applyRequests()
+		if m.state != Idle {
+			t.Errorf("%s: the request was applied twice", tt.name)
+		}
+	}
+}
+
+func TestRefreshSkipsOneLoginRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		m.lock()
+		defer m.mu.Unlock()
+		started := time.Now()
+		attempts := 0
+		err := m.logIn(t.Context(), func(context.Context) error {
+			attempts++
+			if attempts == 1 {
+				m.Do(m.RefreshInventory)
+			}
+			if attempts < 4 {
+				return errors.New("no connection")
+			}
+			return nil
+		})
+		// The second and third retry wait about 3 and 9 seconds.
+		if waited := time.Since(started); err != nil || waited < 10*time.Second {
+			t.Errorf("waited %v in %d attempts, %v", waited, attempts, err)
+		}
 	})
 }
 

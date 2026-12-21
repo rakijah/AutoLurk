@@ -36,15 +36,16 @@ const (
 
 var dropNotificationTypes = []string{"user_drop_reward_reminder_notification", "quests_viewer_reward_campaign_earned_emote"}
 
+// State is a step of the run loop. Each step leads to the ones before it, so of several requests the highest is enough.
 type State int
 
 const (
 	Idle State = iota
-	InventoryFetch
-	GamesUpdate
+	ChannelSwitch
 	ChannelsFetch
 	ChannelsCleanup
-	ChannelSwitch
+	GamesUpdate
+	InventoryFetch
 	Restart
 	Exit
 )
@@ -112,6 +113,7 @@ type Miner struct {
 	fatal       error
 
 	state               State
+	requested           State
 	stateChange         event
 	watchingRestart     event
 	watchingSet         event
@@ -302,12 +304,12 @@ func (m *Miner) wait(ctx context.Context, e *event, timeout time.Duration) (bool
 }
 
 func (m *Miner) gql(ctx context.Context, ops ...twitch.Op) ([]jsontext.Value, error) {
-	tw := m.tw
-	var out []jsontext.Value
 	// Without a run there is no client.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	tw := m.tw
+	var out []jsontext.Value
 	err := m.unlocked(ctx, func() (err error) {
 		out, err = tw.GQL(ctx, ops...)
 		return err
@@ -327,11 +329,11 @@ func (m *Miner) gql1(ctx context.Context, op twitch.Op) (jsontext.Value, error) 
 }
 
 func (m *Miner) anonGQL(ctx context.Context, ops ...twitch.Op) ([]jsontext.Value, error) {
-	tw := m.tw
-	var out []jsontext.Value
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	tw := m.tw
+	var out []jsontext.Value
 	err := m.unlocked(ctx, func() (err error) {
 		out, err = anonChunks(ctx, tw, ops)
 		return err
@@ -395,9 +397,34 @@ func (m *Miner) goCritical(ctx context.Context, f func(ctx context.Context) erro
 	}()
 }
 
+// changeState requests a step. It stays requested while another step runs.
 func (m *Miner) changeState(state State) {
+	m.requested = max(m.requested, state)
+	m.stateChange.set()
+}
+
+// next continues with a step once the current one is done.
+func (m *Miner) next(state State) {
 	m.state = state
 	m.stateChange.set()
+}
+
+// applyRequests picks the step to run from the next one and the requested ones.
+func (m *Miner) applyRequests() {
+	m.state = max(m.state, m.requested)
+	m.requested = Idle
+	if m.state == Restart || m.state == Exit {
+		return
+	}
+	switch {
+	case m.Settings.Paused:
+		// Requested refreshes stay pending until Resume.
+		m.state = Idle
+	case m.refreshRequested:
+		m.state = InventoryFetch
+	case m.gameSettingsChanged && m.state != InventoryFetch:
+		m.state = GamesUpdate
+	}
 }
 
 // ApplyGameSettings reapplies what to mine. Call it within Do.
@@ -561,8 +588,7 @@ func (m *Miner) inventoryChanged() {
 
 func (m *Miner) runOnce(ctx context.Context) error {
 	m.ctx = ctx
-	m.state = Idle
-	m.refreshRequested = false
+	m.state, m.requested = Idle, Idle
 	m.ownAvatarFetched = false
 	tw := twitch.NewClient(twitch.AndroidApp, m.Login, &twitch.SessionStore{Path: m.sessionPath}, m.printUnlocked)
 	m.tw = tw
@@ -574,20 +600,9 @@ func (m *Miner) runOnce(ctx context.Context) error {
 			return m.unlocked(ctx, func() error { return tw.Auth.Validate(ctx) })
 		})
 	}
-	steps := 0
-	for {
-		err := m.unlocked(ctx, func() error { return tw.Auth.Validate(ctx) })
-		if err == nil {
-			break
-		}
-		if canceled(ctx) {
-			return ctx.Err()
-		}
-		if err := m.waitForRetry(ctx, err, twitch.Backoff(maxRetryDelaySeconds, 3, &steps)); err != nil {
-			return err
-		}
+	if err := m.logIn(ctx, tw.Auth.Validate); err != nil {
+		return err
 	}
-	steps = 0
 	if !m.Settings.Paused {
 		pool := m.pool
 		if err := m.unlocked(ctx, func() error { return pool.Start(ctx) }); err != nil {
@@ -604,23 +619,14 @@ func (m *Miner) runOnce(ctx context.Context) error {
 	); err != nil {
 		return err
 	}
+	steps := 0
 	fullCleanup := false
-	m.changeState(InventoryFetch)
+	m.next(InventoryFetch)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if m.refreshRequested && m.state != Restart && m.state != Exit {
-			m.state = InventoryFetch
-		}
-		if m.gameSettingsChanged && m.state != InventoryFetch && m.state != Restart && m.state != Exit {
-			m.state = GamesUpdate
-		}
-		// Requested refreshes stay pending until Resume.
-		if m.Settings.Paused && m.state != Restart && m.state != Exit {
-			m.state = Idle
-		}
-		state := m.state
+		m.applyRequests()
 		exit, err := m.step(ctx, &fullCleanup)
 		if errors.Is(err, errReload) {
 			return err
@@ -635,9 +641,6 @@ func (m *Miner) runOnce(ctx context.Context) error {
 			if err := m.waitForRetry(ctx, err, twitch.Backoff(maxRetryDelaySeconds, 3, &steps)); err != nil {
 				return err
 			}
-			if m.state != Restart && m.state != Exit {
-				m.state = state
-			}
 			continue
 		}
 		steps = 0
@@ -650,6 +653,25 @@ func (m *Miner) runOnce(ctx context.Context) error {
 				m.changeState(ChannelsFetch)
 			}
 		} else if _, err := m.wait(ctx, &m.stateChange, 0); err != nil {
+			return err
+		}
+	}
+}
+
+// logIn validates the login until it works.
+func (m *Miner) logIn(ctx context.Context, validate func(context.Context) error) error {
+	steps := 0
+	for {
+		// The campaigns are fetched after the login anyway, so a refresh only skips the current wait.
+		m.refreshRequested = false
+		err := m.unlocked(ctx, func() error { return validate(ctx) })
+		if err == nil {
+			return nil
+		}
+		if canceled(ctx) {
+			return ctx.Err()
+		}
+		if err := m.waitForRetry(ctx, err, twitch.Backoff(maxRetryDelaySeconds, 3, &steps)); err != nil {
 			return err
 		}
 	}
@@ -683,7 +705,7 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 		if err := m.fetchOwnAvatar(ctx); err != nil {
 			return false, err
 		}
-		m.changeState(GamesUpdate)
+		m.next(GamesUpdate)
 
 	case GamesUpdate:
 		m.gameSettingsChanged = false
@@ -702,7 +724,7 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 		m.updateWantedGames()
 		*fullCleanup = true
 		m.restartWatching()
-		m.changeState(ChannelsCleanup)
+		m.next(ChannelsCleanup)
 
 	case ChannelsCleanup:
 		m.status = "Cleaning up channels..."
@@ -710,7 +732,7 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 		*fullCleanup = false
 		if len(m.wantedGames) > 0 {
 			m.noCampaignsMessage = ""
-			m.changeState(ChannelsFetch)
+			m.next(ChannelsFetch)
 			break
 		}
 		priorityOnly := m.Settings.PriorityMode == settings.PriorityOnly
@@ -731,9 +753,9 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 		}
 		m.noCampaignsMessage = message
 		if len(m.points.channels) > 0 {
-			m.changeState(ChannelSwitch)
+			m.next(ChannelSwitch)
 		} else {
-			m.changeState(Idle)
+			m.next(Idle)
 		}
 
 	case ChannelsFetch:
@@ -741,7 +763,7 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 		if err := m.fetchChannels(ctx); err != nil {
 			return false, err
 		}
-		m.changeState(ChannelSwitch)
+		m.next(ChannelSwitch)
 
 	case ChannelSwitch:
 		m.status = "Switching the channel..."

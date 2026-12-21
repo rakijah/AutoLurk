@@ -155,7 +155,7 @@ func (m *Miner) switchChannel() {
 	selected := m.selected
 	m.selected = nil
 	if m.Settings.Paused {
-		m.changeState(Idle)
+		m.next(Idle)
 		return
 	}
 	// A channel watched outside AutoLurk takes one of Twitch's two watch slots.
@@ -215,7 +215,7 @@ func (m *Miner) switchChannel() {
 	if drop != nil && selected == nil && !drop.Is(m.dropWatching()) && len(m.wantedGames) > 0 &&
 		time.Since(m.channelsFetchedAt) > channelsMaxAge {
 		// Channels other than the watched ones aren't tracked live, so look again before switching.
-		m.changeState(ChannelsFetch)
+		m.next(ChannelsFetch)
 		return
 	}
 	if drop != nil {
@@ -240,7 +240,7 @@ func (m *Miner) switchChannel() {
 	if m.idleReason == "" {
 		m.idleReason = "No live channel to watch"
 	}
-	m.changeState(Idle)
+	m.next(Idle)
 }
 
 func (m *Miner) channelByID(ch *model.Channel) *model.Channel {
