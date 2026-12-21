@@ -409,7 +409,15 @@ func (m *Miner) onDropClaimed(drop *model.Drop) {
 func (m *Miner) watchLoop(ctx context.Context) error {
 	for {
 		if m.watching == nil {
-			if _, err := m.wait(ctx, &m.watchingSet, 0); err != nil {
+			// Outside watching still has to expire while nothing is watched.
+			if m.expireOutside() {
+				m.requestSwitch()
+			}
+			var timeout time.Duration
+			if m.outside.pointsCount() > 0 {
+				timeout = watchInterval
+			}
+			if _, err := m.wait(ctx, &m.watchingSet, timeout); err != nil {
 				return err
 			}
 			continue
@@ -448,10 +456,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 				m.logf("Watch request failed for channel: %s", target.Name())
 			}
 		}
-		if expired := m.outside.expire(); len(expired) > 0 {
-			for _, w := range expired {
-				m.printf("%s is no longer watched outside AutoLurk", w.Name)
-			}
+		if m.expireOutside() {
 			streakEnded = true
 		}
 		if streakEnded {
@@ -614,6 +619,15 @@ func (m *Miner) checkDropChannel(ctx context.Context, watching *model.Channel, c
 		m.printf("Drop progress is counted on %s instead of %s. Is %s open somewhere else?", w.Name, watching.Name(), w.Name)
 	}
 	return nil
+}
+
+// expireOutside forgets the channels no longer watched outside and reports whether there were any.
+func (m *Miner) expireOutside() bool {
+	expired := m.outside.expire()
+	for _, w := range expired {
+		m.printf("%s is no longer watched outside AutoLurk", w.Name)
+	}
+	return len(expired) > 0
 }
 
 func (m *Miner) setOutsideDrop(w *OutsideWatch) bool {

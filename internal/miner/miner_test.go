@@ -358,3 +358,35 @@ func TestUncountedRewardSetAside(t *testing.T) {
 		t.Error("still set aside after it expired")
 	}
 }
+
+func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
+	m := newTestMiner(t)
+	m.outside.addPoints(OutsideWatch{ChannelID: 1, Name: "Outside"})
+	p := m.outside.points[1]
+	p.seen = time.Now().Add(-outsidePointsTimeout)
+	m.outside.points[1] = p
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	m.lock()
+	go func() {
+		defer m.mu.Unlock()
+		done <- m.watchLoop(ctx)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var watched bool
+		m.View(func() { watched = m.outside.pointsCount() > 0 })
+		if !watched {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the outside channel didn't expire while nothing was watched")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Error("the watch loop didn't stop")
+	}
+}
