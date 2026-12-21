@@ -1,30 +1,28 @@
 FROM --platform=$BUILDPLATFORM node:26-slim AS client
-WORKDIR /src/AutoLurk.Client
+WORKDIR /src/src/AutoLurk.Client
 COPY src/AutoLurk.Client/package.json src/AutoLurk.Client/package-lock.json ./
 RUN npm ci
 COPY src/AutoLurk.Client/ ./
 RUN npm run check && npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute-aot AS server
-ARG TARGETARCH
-WORKDIR /repo
-COPY Directory.Build.props ./
-COPY src/AutoLurk.Core/AutoLurk.Core.csproj src/AutoLurk.Core/
-COPY src/AutoLurk.Web/AutoLurk.Web.csproj src/AutoLurk.Web/
-RUN dotnet restore src/AutoLurk.Web/AutoLurk.Web.csproj -a $TARGETARCH
-COPY src/AutoLurk.Core/ src/AutoLurk.Core/
-COPY src/AutoLurk.Web/ src/AutoLurk.Web/
-COPY --from=client /src/AutoLurk.Web/wwwroot src/AutoLurk.Web/wwwroot
-RUN dotnet publish src/AutoLurk.Web/AutoLurk.Web.csproj -c Release --no-restore -a $TARGETARCH \
-    -p:DebugType=none -p:StripSymbols=true -o /app && mkdir /data
+FROM --platform=$BUILDPLATFORM golang:1.27 AS server
+ARG TARGETOS TARGETARCH TARGETVARIANT
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY --from=client /src/internal/server/wwwroot/dist internal/server/wwwroot/dist
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o /out/autolurk ./cmd/autolurk && mkdir /out/data
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute-chiseled
-WORKDIR /app
-COPY --from=server /app ./
-COPY --from=server /usr/share/zoneinfo /usr/share/zoneinfo
-COPY --from=server --chown=$APP_UID:$APP_UID /data /data
+FROM scratch
+COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=server /out/autolurk /autolurk
+COPY --from=server --chown=65532:65532 /out/data /data
+USER 65532:65532
 ENV AUTOLURK_DATA=/data
 VOLUME /data
 EXPOSE 8080
-HEALTHCHECK --interval=60s --timeout=10s --start-period=30s CMD ["./AutoLurk.Web", "--healthcheck"]
-ENTRYPOINT ["./AutoLurk.Web"]
+HEALTHCHECK --interval=60s --timeout=10s --start-period=30s CMD ["/autolurk", "--healthcheck"]
+ENTRYPOINT ["/autolurk"]

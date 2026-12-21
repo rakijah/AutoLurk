@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ExternalLink, Send, Trash } from '@lucide/svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import GameList from '../components/GameList.svelte';
   import { errorText, get, send } from '../lib/api';
   import { searchCategories } from '../lib/categories';
@@ -67,7 +67,9 @@
 
   $effect(() => {
     void revision;
-    if (settings) get<SettingsResponse>('settings').then(showLists, () => {});
+    untrack(() => {
+      if (settings) get<SettingsResponse>('settings').then(showLists, () => {});
+    });
   });
 
   function showLists(loaded: SettingsResponse) {

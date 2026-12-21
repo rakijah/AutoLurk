@@ -1,0 +1,409 @@
+package miner
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rakijah/autolurk/internal/model"
+	"github.com/rakijah/autolurk/internal/settings"
+	"github.com/rakijah/autolurk/internal/twitch"
+)
+
+func live(ch *model.Channel, broadcast int64) {
+	ch.Stream = &model.LiveStream{BroadcastID: broadcast}
+}
+
+func TestStreakStateMachine(t *testing.T) {
+	ch := model.UserChannel(1, "one", "One")
+	p := newPointsChannel(ch)
+
+	live(ch, 100)
+	p.updateStreak()
+	if p.Streak != StreakPending || !p.streakPending() {
+		t.Fatalf("streak = %v", p.Streak)
+	}
+	if p.addWatched(10 * time.Minute) {
+		t.Error("gave up too early")
+	}
+	if !p.addWatched(5*time.Minute) || p.Streak != StreakNotGiven {
+		t.Errorf("streak = %v, want notGiven after the unchecked limit", p.Streak)
+	}
+
+	// A short break continues the stream.
+	ch.Stream = nil
+	p.updateStreak()
+	live(ch, 101)
+	p.updateStreak()
+	if p.Streak != StreakNotGiven {
+		t.Errorf("streak = %v after a short break", p.Streak)
+	}
+
+	// A long break starts a new streak.
+	ch.Stream = nil
+	p.updateStreak()
+	p.offlineAt = time.Now().Add(-time.Hour)
+	live(ch, 102)
+	p.updateStreak()
+	if p.Streak != StreakPending {
+		t.Errorf("streak = %v after a long break", p.Streak)
+	}
+	p.applyStreak(4, false)
+	p.onStreakEarned()
+	if p.Streak != StreakEarned || *p.StreakCount != 5 {
+		t.Errorf("streak = %v, count = %v", p.Streak, *p.StreakCount)
+	}
+
+	ch.Stream = nil
+	p.updateStreak()
+	if p.Streak != StreakEarned {
+		t.Errorf("streak = %v after going offline", p.Streak)
+	}
+	live(ch, 103)
+	p.offlineAt = time.Now().Add(-time.Hour)
+	p.updateStreak()
+	ch.Stream = nil
+	p.updateStreak()
+	if p.Streak != StreakMissed {
+		t.Errorf("streak = %v, want missed", p.Streak)
+	}
+
+	p.setStreaksDisabled(true)
+	if p.Streak != StreakDisabled {
+		t.Errorf("streak = %v, want disabled", p.Streak)
+	}
+}
+
+func TestCheckedStreakLimit(t *testing.T) {
+	ch := model.UserChannel(1, "one", "")
+	p := newPointsChannel(ch)
+	live(ch, 1)
+	p.updateStreak()
+	p.applyStreak(2, false)
+	if p.addWatched(20 * time.Minute) {
+		t.Error("gave up before the checked limit")
+	}
+	if !p.addWatched(10 * time.Minute) {
+		t.Error("didn't give up at the checked limit")
+	}
+}
+
+func TestOutsideWatching(t *testing.T) {
+	o := newOutsideWatching()
+	if !o.addPoints(OutsideWatch{ChannelID: 1, Name: "a"}) || o.addPoints(OutsideWatch{ChannelID: 1, Name: "a"}) {
+		t.Error("addPoints")
+	}
+	o.addPoints(OutsideWatch{ChannelID: 2, Name: "b"})
+	p := o.points[1]
+	p.seen = time.Now().Add(-outsidePointsTimeout)
+	o.points[1] = p
+	expired := o.expire()
+	if len(expired) != 1 || expired[0].ChannelID != 1 || len(o.order) != 1 || o.isWatched(1) {
+		t.Errorf("expired = %v, order = %v", expired, o.order)
+	}
+	if !o.setDrop(&OutsideWatch{ChannelID: 3}) || o.setDrop(&OutsideWatch{ChannelID: 3}) || !o.setDrop(nil) {
+		t.Error("setDrop")
+	}
+	o.minerWatched(5)
+	if !o.minerWatchedRecently(5) || o.minerWatchedRecently(6) {
+		t.Error("minerWatchedRecently")
+	}
+}
+
+func TestCampaignCache(t *testing.T) {
+	cache := NewCampaignCache(filepath.Join(t.TempDir(), "cache"))
+	isConnected := true
+	details := model.CampaignData{
+		ID: "c1", Name: "N", Status: "ACTIVE",
+		Self:           &model.CampaignSelf{IsAccountConnected: &isConnected},
+		TimeBasedDrops: []model.DropData{{ID: "d1", Self: &model.DropSelf{IsClaimed: true}}},
+	}
+	cache.update([]string{"c1"}, map[string]fetchedDetails{"c1": {fingerprint: "f1", details: details}})
+	snap := cache.read()
+	got, ok := snap.get("c1", "f1", false)
+	if !ok || got.Name != "N" || got.Self != nil || got.TimeBasedDrops[0].Self != nil {
+		t.Errorf("got %+v, %v", got, ok)
+	}
+	if _, ok := snap.get("c1", "f2", true); ok {
+		t.Error("a changed listing used the cache")
+	}
+	snap["c1"].FetchedAt = time.Now().Add(-25 * time.Hour)
+	if _, ok := snap.get("c1", "f1", false); ok {
+		t.Error("stale details used")
+	}
+	if _, ok := snap.get("c1", "f1", true); !ok {
+		t.Error("stale details not allowed")
+	}
+}
+
+func TestParseError(t *testing.T) {
+	for text, want := range map[string]struct {
+		message string
+		ok      bool
+	}{
+		"#EXTM3U\nhttps://x":                  {"", false},
+		`[{"error": "Can not find channel"}]`: {"Can not find channel", true},
+		` {"error": {"code": 1}}`:             {`{"code":1}`, true},
+		`{"other": 1}`:                        {"", true},
+		`{broken`:                             {"", false},
+	} {
+		message, ok := parseError([]byte(text))
+		if message != want.message || ok != want.ok {
+			t.Errorf("parseError(%q) = %q, %v", text, message, ok)
+		}
+	}
+}
+
+func TestEvent(t *testing.T) {
+	var e event
+	c := e.channel()
+	e.set()
+	e.set()
+	select {
+	case <-c:
+	default:
+		t.Fatal("not set")
+	}
+	e.reset()
+	select {
+	case <-e.channel():
+		t.Fatal("set after reset")
+	default:
+	}
+}
+
+func TestChunks(t *testing.T) {
+	parts := chunks([]int{1, 2, 3, 4, 5}, 2)
+	if len(parts) != 3 || len(parts[2]) != 1 {
+		t.Errorf("chunks = %v", parts)
+	}
+}
+
+func newTestMiner(t *testing.T) *Miner {
+	t.Helper()
+	dir := t.TempDir()
+	return New(settings.Default(), filepath.Join(dir, "session.json"), NewCampaignCache(dir), slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+func TestUnlockedReturnsCancellation(t *testing.T) {
+	m := newTestMiner(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.lock()
+	defer m.mu.Unlock()
+	err := m.unlocked(ctx, func() error {
+		cancel()
+		return nil
+	})
+	if err == nil {
+		t.Error("the end of the run went unnoticed")
+	}
+}
+
+func TestConcurrentAccess(t *testing.T) {
+	m := newTestMiner(t)
+	var output []string
+	m.SetHooks(Hooks{Output: func(message string) { output = append(output, message) }})
+	ctx := t.Context()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 50 {
+				m.Do(func() { m.Pause(); m.Resume() })
+				m.View(func() { _ = m.Status(); _ = m.Watched() })
+			}
+		})
+	}
+	wg.Go(func() {
+		m.lock()
+		defer m.mu.Unlock()
+		for range 50 {
+			_ = m.sleep(ctx, time.Microsecond)
+			m.status = "busy"
+		}
+	})
+	wg.Wait()
+	m.View(func() {
+		if len(output) != 400 || m.Work() < 250 {
+			t.Errorf("output = %d, work = %d", len(output), m.Work())
+		}
+	})
+}
+
+func TestSetAvatar(t *testing.T) {
+	m := newTestMiner(t)
+	m.setAvatar("a", "https://img/x-150x150.png-300x300.png")
+	if got := m.Avatar("a"); got != "https://img/x-70x70.png-300x300.png" {
+		t.Errorf("avatar = %q", got)
+	}
+}
+
+func TestStreakAchieved(t *testing.T) {
+	stream := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	miner := stream.Add(time.Hour)
+	at := func(d time.Duration) *string { return new(stream.Add(d).Format(time.RFC3339)) }
+	tests := []struct {
+		name           string
+		achievedAt     *string
+		live           bool
+		earned, report bool
+	}{
+		{"offline", at(2 * time.Hour), false, false, false},
+		{"never", nil, true, false, false},
+		{"previous stream", at(-time.Minute), true, false, false},
+		{"before the miner started", at(30 * time.Minute), true, true, false},
+		{"while running", at(2 * time.Hour), true, true, true},
+	}
+	for _, tt := range tests {
+		earned, report := streakAchieved(tt.achievedAt, tt.live, stream, miner)
+		if earned != tt.earned || report != tt.report {
+			t.Errorf("%s: got %v, %v, want %v, %v", tt.name, earned, report, tt.earned, tt.report)
+		}
+	}
+}
+
+func TestStreakReportedOncePerStream(t *testing.T) {
+	m := newTestMiner(t)
+	kept := 0
+	m.hooks.StreakKept = func(*model.Channel) { kept++ }
+	ch := model.UserChannel(1, "one", "One")
+	keep := func() {
+		p := newPointsChannel(ch)
+		p.updateStreak()
+		p.onStreakEarned()
+		m.points.onStreakTransition(p, StreakPending)
+	}
+
+	live(ch, 100)
+	keep()
+	// Mining restarted: the channel list is built again for the same stream.
+	keep()
+	if kept != 1 {
+		t.Fatalf("kept %d times in one stream, want 1", kept)
+	}
+	live(ch, 200)
+	keep()
+	if kept != 2 {
+		t.Errorf("kept %d times after a new stream, want 2", kept)
+	}
+}
+
+func TestUncountedPick(t *testing.T) {
+	progress := func(status string, minutes int, window bool) *model.RewardProgress {
+		p := &model.RewardProgress{Status: &status, CurrentMinutesWatched: twitch.Int(minutes)}
+		if window {
+			p.CurrentWindow = &model.ProgressWindow{StartedAt: "2026-12-21T18:34:05Z"}
+		}
+		return p
+	}
+	tests := []struct {
+		name string
+		auto bool
+		p    *model.RewardProgress
+		want bool
+	}{
+		{"not chosen", false, progress("IN_PROGRESS", 0, false), true},
+		{"counting", false, progress("IN_PROGRESS", 1, true), false},
+		{"progresses by itself", true, progress("IN_PROGRESS", 0, false), false},
+		{"claimed", false, progress("CLAIMED", 20, true), false},
+		{"no progress", false, nil, false},
+	}
+	for _, tt := range tests {
+		if got := uncountedPick(tt.auto, tt.p); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestUncountedRewardSetAside(t *testing.T) {
+	m := newTestMiner(t)
+	d := &model.Drop{ID: "g1", Name: "Prinplup", Campaign: &model.Campaign{Name: "Holiday"}}
+	apply := func(uncounted, watched bool) {
+		d.RewardStatus = model.RewardInProgress
+		m.checkUncounted(d, uncounted, watched)
+	}
+
+	apply(true, false)
+	if _, ok := m.uncountedSince[d.ID]; ok {
+		t.Fatal("counted the time while the reward wasn't watched")
+	}
+	apply(true, true)
+	if d.RewardStatus != model.RewardInProgress {
+		t.Fatal("set aside at once")
+	}
+	m.uncountedSince[d.ID] = time.Now().Add(-uncountedLimit)
+	apply(true, true)
+	if d.RewardStatus != model.RewardLocked {
+		t.Fatalf("status = %v after the limit, want locked", d.RewardStatus)
+	}
+	// It stays aside on later updates, until Twitch counts it.
+	apply(true, false)
+	if d.RewardStatus != model.RewardLocked {
+		t.Error("no longer set aside on the next update")
+	}
+	apply(false, true)
+	if d.RewardStatus != model.RewardInProgress || len(m.setAside) != 0 {
+		t.Error("still set aside once Twitch counts it")
+	}
+
+	// After the campaign update interval it's tried again.
+	m.setAside[d.ID] = time.Now().Add(-time.Second)
+	apply(true, true)
+	if d.RewardStatus != model.RewardInProgress {
+		t.Error("still set aside after it expired")
+	}
+}
+
+func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
+	m := newTestMiner(t)
+	m.outside.addPoints(OutsideWatch{ChannelID: 1, Name: "Outside"})
+	p := m.outside.points[1]
+	p.seen = time.Now().Add(-outsidePointsTimeout)
+	m.outside.points[1] = p
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	m.lock()
+	go func() {
+		defer m.mu.Unlock()
+		done <- m.watchLoop(ctx)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var watched bool
+		m.View(func() { watched = m.outside.pointsCount() > 0 })
+		if !watched {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the outside channel didn't expire while nothing was watched")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Error("the watch loop didn't stop")
+	}
+}
+
+func TestRewardClaimReportedOnce(t *testing.T) {
+	m := newTestMiner(t)
+	var claimed []string
+	m.SetHooks(Hooks{DropClaimed: func(d *model.Drop) { claimed = append(claimed, d.ID) }})
+	c := &model.Campaign{Name: "Holiday", Game: model.Game{Name: "Just Chatting"}}
+	seen := &model.Drop{ID: "seen", Campaign: c}
+	before := &model.Drop{ID: "before", Campaign: c, IsClaimed: true}
+
+	m.noteRewardClaim(seen)
+	m.noteRewardClaim(before)
+	seen.IsClaimed = true
+	m.noteRewardClaim(seen)
+	m.noteRewardClaim(seen)
+	if !slices.Equal(claimed, []string{"seen"}) {
+		t.Errorf("claimed = %v", claimed)
+	}
+}

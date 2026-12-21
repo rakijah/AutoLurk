@@ -9,7 +9,7 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 ## Features
 
 - A web interface, compatible with desktop and mobile
-- Uses ~60MB of memory
+- Uses <20MB of memory
 - Earn channel points (including bonus chests and raids), watch streaks and drops automatically
 - Farm on multiple Twitch accounts at once, each with its own separate settings
 - Receive notifications via [ntfy](https://ntfy.sh)
@@ -31,7 +31,7 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 
 ### Requirements
 
-- Docker on an x86-64 or ARM64 machine: Linux, or Docker Desktop on Windows (WSL 2) or macOS
+- Docker on an x86-64, ARM64 or 32-bit ARM (ARMv6, ARMv7) machine: Linux, or Docker Desktop on Windows (WSL 2) or macOS
 - A Twitch account
 
 ### Run with Docker Compose
@@ -63,7 +63,7 @@ curl -o .env https://raw.githubusercontent.com/rakijah/AutoLurk/main/.env.exampl
 |---|---|---|
 | `AUTOLURK_PORT` | `8080` | Port the web interface is published on |
 | `AUTOLURK_BIND` | all addresses | Address the port is published on. Use `127.0.0.1` to allow access only from the machine AutoLurk runs on |
-| `AUTOLURK_HOSTS` | `*` | Host names or IP addresses the web interface may be opened with, separated by `;` |
+| `AUTOLURK_HOSTS` | `*` | Host names or IP addresses the web interface may be opened with, separated by commas. `*.example.com` allows every subdomain of `example.com` |
 | `AUTOLURK_TZ` | `UTC` | Time zone (only used for log timestamps), must be a [TZ identifier](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
 | `AUTOLURK_TAG` | `latest` | Image tag to run, i.e. `latest`, `dev` or a specific version like `1.0.0` |
 
@@ -73,17 +73,17 @@ After updating `.env`, restart the server with `docker compose up -d` to make yo
 
 ### Tech stack
 
-- Backend: ASP.NET Core (.NET 11)
+- Backend: Go
 - Frontend: Svelte 5 (TypeScript 6)
 
 ### Building
 
-Requires the .NET 11 SDK and Node.js 24 or newer.
+Requires Go 1.27 and Node.js 24 or newer.
 
 Run the server, then the frontend with live reload on `http://localhost:5173`:
 
 ```sh
-dotnet run --project src/AutoLurk.Web
+go run ./cmd/autolurk
 ```
 
 ```sh
@@ -92,7 +92,7 @@ npm ci
 npm run dev
 ```
 
-`npm run build` puts the frontend into `src/AutoLurk.Web/wwwroot`, where the server picks it up.
+The server keeps its data in `data` in the current folder, or in the folder set with `AUTOLURK_DATA`. `npm run build` puts the frontend into `internal/server/wwwroot/dist`, which is built into the server binary. Set `AUTOLURK_WWWROOT` to a folder to serve the frontend from there instead.
 
 To build the Docker image locally:
 

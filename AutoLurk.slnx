@@ -1,6 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/AutoLurk.Core/AutoLurk.Core.csproj" />
-    <Project Path="src/AutoLurk.Web/AutoLurk.Web.csproj" />
-  </Folder>
-</Solution>

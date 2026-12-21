@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Check, Eye, EyeOff, Pin, PinOff, RefreshCw } from '@lucide/svelte';
   import { errorText, get, send } from '../lib/api';
-  import { formatDateTime, formatMinutes, formatPercent, minutesUntil } from '../lib/format';
+  import { dayText, formatDateTime, formatMinutes, formatPercent, minutesUntil } from '../lib/format';
   import { live } from '../lib/live.svelte';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type { Benefit, Campaign, Drop, Status } from '../lib/types';
@@ -134,6 +134,12 @@
         return { text: 'Claimed', color: 'good' };
       case 'earned':
         return { text: 'Earned', color: 'good' };
+      case 'nextRepeat': {
+        const r = drop.repeats;
+        if (!r) return { text: 'Done for today', color: 'good' };
+        const next = r.nextAt ? `, next in ${formatMinutes(minutesUntil(r.nextAt, live.now))}` : '';
+        return { text: `Day ${r.done} of ${r.total} done${next}`, color: 'good' };
+      }
       case 'readyToClaim':
         return { text: 'Ready to claim', color: 'warn' };
       case 'claimOnTwitch':
@@ -155,7 +161,8 @@
 
   function dropDetails(drop: Drop) {
     const kinds = [...new Set(drop.benefits.map((b) => kindLabels[b.kind]))];
-    return [...kinds, ...(drop.requiredMinutes > 0 ? [`${drop.requiredMinutes} min`] : [])].join(', ');
+    const minutes = drop.repeats ? `${drop.requiredMinutes} min on ${drop.repeats.total} days` : `${drop.requiredMinutes} min`;
+    return [...kinds, ...(drop.requiredMinutes > 0 ? [minutes] : [])].join(', ');
   }
 
   function channelList(campaign: Campaign) {
@@ -297,7 +304,7 @@
             {:else}
               <div class="bar small">
                 <progress value={drop.progress} aria-label="Progress of {drop.name}"></progress>
-                <span>{formatPercent(drop.progress)}</span>
+                <span>{dayText(drop.repeats)}{formatPercent(drop.progress)}</span>
               </div>
             {/if}
           </div>

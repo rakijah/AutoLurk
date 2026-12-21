@@ -1,0 +1,159 @@
+package server
+
+import (
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+func TestHostAllowed(t *testing.T) {
+	hosts := ParseHosts(" Lurk.example.com ; *.home.arpa,localhost,[::1]")
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"lurk.example.com", true},
+		{"LURK.example.com:8080", true},
+		{"nas.home.arpa", true},
+		{"home.arpa", false},
+		{"localhost:5173", true},
+		{"[::1]:8080", true},
+		{"evil.example", false},
+	}
+	for _, tt := range tests {
+		if got := HostAllowed(hosts, tt.host); got != tt.want {
+			t.Errorf("HostAllowed(%q) = %v, want %v", tt.host, got, tt.want)
+		}
+	}
+	if !HostAllowed(ParseHosts("*"), "anything") || !HostAllowed(nil, "anything") {
+		t.Error("a wildcard or an empty list must allow any host")
+	}
+}
+
+func TestChannelLogin(t *testing.T) {
+	tests := map[string]string{
+		"SomeStreamer":                          "somestreamer",
+		"@some_streamer":                        "some_streamer",
+		"https://www.twitch.tv/Streamer/videos": "streamer",
+		"https://m.twitch.tv/streamer":          "streamer",
+		"https://example.com/streamer":          "",
+		"two words":                             "",
+		strings.Repeat("a", 26):                 "",
+	}
+	for input, want := range tests {
+		if got := channelLogin(input); got != want {
+			t.Errorf("channelLogin(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestLogFileRewrite(t *testing.T) {
+	f := &logFile{path: t.TempDir() + "/log.jsonl", max: 3}
+	var kept []logEntry
+	for i := range 10 {
+		e := logEntry{Time: time.Unix(int64(i), 0).UTC(), Message: fmt.Sprint(i)}
+		kept = append(kept, e)
+		if len(kept) > f.max {
+			kept = kept[1:]
+		}
+		if err := f.append(e, kept); err != nil {
+			t.Fatal(err)
+		}
+		if f.lines > 2*f.max {
+			t.Fatalf("the file has %d lines, want at most %d", f.lines, 2*f.max)
+		}
+	}
+	loaded, err := (&logFile{path: f.path, max: 3}).load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded) != 3 || loaded[2].Message != "9" {
+		t.Fatalf("loaded %+v, want the last 3 entries", loaded)
+	}
+}
+
+func TestPointsChannelOptionsDefaults(t *testing.T) {
+	var u settingsUpdate
+	if err := json.Unmarshal([]byte(`{"pointsChannels":[{"id":5,"login":"a","streak":false}]}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if u.PointsChannels == nil || len(*u.PointsChannels) != 1 {
+		t.Fatalf("pointsChannels = %v", u.PointsChannels)
+	}
+	c := (*u.PointsChannels)[0]
+	if c.ID != 5 || c.Login != "a" || !c.Points || c.Streak || !c.Badge {
+		t.Errorf("got %+v, want id 5 with points and badge on and streak off", c)
+	}
+	if u.BadgeChannels != nil {
+		t.Error("a missing list must stay nil")
+	}
+}
+
+func newTestServer(t *testing.T) (http.Handler, *Manager) {
+	t.Helper()
+	accounts, err := NewManager(t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{
+		"index.html":    {Data: []byte("<!doctype html>")},
+		"assets/app.js": {Data: []byte("console.log(1)")},
+	}
+	return New(accounts, files, ParseHosts("localhost"), make(chan struct{})), accounts
+}
+
+func TestRoutes(t *testing.T) {
+	h, accounts := newTestServer(t)
+	id := accounts.List()[0].ID
+	tests := []struct {
+		method, path, host string
+		status             int
+		body, cache        string
+	}{
+		{"GET", "/", "localhost", 200, "<!doctype html>", "no-cache"},
+		{"GET", "/index.html", "localhost", 200, "<!doctype html>", "no-cache"},
+		{"GET", "/some/page", "localhost", 200, "<!doctype html>", "no-cache"},
+		{"GET", "/assets/app.js", "localhost", 200, "console.log(1)", "public, max-age=31536000, immutable"},
+		{"GET", "/", "evil.example", 400, "", ""},
+		{"GET", "/api/nothing", "localhost", 404, "", ""},
+		{"GET", "/api/accounts/nobody/log", "localhost", 404, `{"message":"This account doesn't exist"}`, ""},
+		{"GET", "/api/accounts/" + id + "/history", "localhost", 200, "[]", ""},
+		{"GET", "/api/accounts/" + id + "/notifications", "localhost", 200, `{"url":"","hasToken":false,"disabled":[]}`, ""},
+		{"DELETE", "/api/accounts/" + id, "localhost", 400, `{"message":"The last account can't be removed"}`, ""},
+	}
+	for _, tt := range tests {
+		req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
+		req.Host = tt.host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		body, _ := io.ReadAll(rec.Body)
+		if rec.Code != tt.status {
+			t.Errorf("%s %s: status %d, want %d", tt.method, tt.path, rec.Code, tt.status)
+		}
+		if tt.body != "" && string(body) != tt.body {
+			t.Errorf("%s %s: body %q, want %q", tt.method, tt.path, body, tt.body)
+		}
+		if tt.cache != "" && rec.Header().Get("Cache-Control") != tt.cache {
+			t.Errorf("%s %s: Cache-Control %q, want %q", tt.method, tt.path, rec.Header().Get("Cache-Control"), tt.cache)
+		}
+	}
+}
+
+func TestCrossOriginRejected(t *testing.T) {
+	h, accounts := newTestServer(t)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/accounts/"+accounts.List()[0].ID+"/refresh", nil)
+	req.Host = "localhost"
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status %d, want 403", rec.Code)
+	}
+}
