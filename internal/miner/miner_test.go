@@ -206,8 +206,7 @@ func TestConcurrentAccess(t *testing.T) {
 	m := newTestMiner(t)
 	var output []string
 	m.SetHooks(Hooks{Output: func(message string) { output = append(output, message) }})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {

@@ -4,10 +4,10 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [svelte()],
   build: {
-    outDir: '../AutoLurk.Web/wwwroot',
+    outDir: '../../internal/server/wwwroot/dist',
     emptyOutDir: true,
   },
   server: {
-    proxy: { '/api': { target: 'http://localhost:5080', changeOrigin: false } },
+    proxy: { '/api': { target: 'http://localhost:8080', changeOrigin: false } },
   },
 });

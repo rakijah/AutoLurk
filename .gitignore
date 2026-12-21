@@ -68,3 +68,6 @@ src/AutoLurk.Web/wwwroot/
 src/AutoLurk.Web/data/
 history.json
 notifications.json
+
+# Built web interface
+internal/server/wwwroot/dist/
