@@ -424,10 +424,7 @@ public sealed partial class AccountMiner : IDisposable
             DtoMapper.Progress(_miner.Progress.Drop),
             _miner.Pinned is { } pinned ? new PinDto(pinned.Id, pinned.Name, pinned.Game.Name) : null,
             DtoMapper.Attention(_miner),
-            _miner.ChannelList
-                .Concat(_miner.Watched.Select(w => w.Channel).Where(c => !_miner.ChannelList.Contains(c)))
-                .Select(c => DtoMapper.Channel(c, _miner))
-                .ToList(),
+            _miner.ChannelList.Where(c => !c.IsWatching).Select(c => DtoMapper.Channel(c, _miner)).ToList(),
             _miner.Watched.Select(w => DtoMapper.Channel(w.Channel, _miner)).ToList(),
             _miner.Points.Channels.Select(p => DtoMapper.Channel(p.Channel, _miner)).ToList(),
             _miner.OutsideWatching.Select(OutsideWatch).ToList(),
