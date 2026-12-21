@@ -15,8 +15,8 @@ type Channel struct {
 	StatusChecked bool
 	DisplayName   string
 	Stream        *LiveStream
-	// Cancels the pending online check, nil if there is none.
-	PendingCheck      context.CancelFunc
+	// The pending online check, nil if there is none.
+	PendingCheck      *PendingCheck
 	LastMinuteWatched time.Time
 }
 
@@ -52,10 +52,13 @@ func (c *Channel) Viewers() (int, bool) {
 
 func (c *Channel) DropsEnabled() bool { return c.Stream != nil && c.Stream.DropsEnabled }
 
+// PendingCheck is an online check that runs after a delay.
+type PendingCheck struct{ Cancel context.CancelFunc }
+
 // Remove cancels the pending online check.
 func (c *Channel) Remove() {
 	if c.PendingCheck != nil {
-		c.PendingCheck()
+		c.PendingCheck.Cancel()
 		c.PendingCheck = nil
 	}
 }

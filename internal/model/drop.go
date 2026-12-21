@@ -256,7 +256,8 @@ func (d *Drop) CanEarn(ch *Channel, ignoreChannelStatus bool) bool {
 
 // ApplyRewardProgress applies the progress Twitch reports for a reward campaign; nil means none.
 func (d *Drop) ApplyRewardProgress(p *RewardProgress) {
-	if p != nil {
+	switch {
+	case p != nil:
 		minutes := int(p.CurrentMinutesWatched)
 		var nextEligible time.Time
 		if p.NextEligibleAt != nil {
@@ -279,10 +280,10 @@ func (d *Drop) ApplyRewardProgress(p *RewardProgress) {
 			d.RewardStatus = RewardLocked
 		}
 		d.RealCurrentMinutes = min(max(minutes, 0), d.RequiredMinutes)
-	} else if d.Campaign.IsChannelBadge {
+	case d.Campaign.IsChannelBadge:
 		// Twitch only reports progress once the viewer has started watching for a channel badge.
 		d.RewardStatus = RewardInProgress
-	} else {
+	default:
 		d.RewardStatus = RewardLocked
 	}
 	d.IsClaimed = d.RewardStatus == RewardClaimed

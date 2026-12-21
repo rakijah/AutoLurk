@@ -89,7 +89,7 @@ func ChannelBadgeCampaign(c OwnedCampaign, channel UserData) (CampaignData, bool
 			Name:      name + " channel badge",
 			BoxArtURL: c.ImageURL,
 		},
-		Allow: &AllowData{Channels: []UserData{{ID: channel.ID, Name: channel.Login, DisplayName: name}}},
+		Allow:          &AllowData{Channels: []UserData{{ID: channel.ID, Name: channel.Login, DisplayName: name}}},
 		TimeBasedDrops: drops,
 	}, true
 }
@@ -189,4 +189,3 @@ func SitewideRewardCampaign(r RewardCampaign) (CampaignData, bool) {
 		TimeBasedDrops: drops,
 	}, true
 }
-

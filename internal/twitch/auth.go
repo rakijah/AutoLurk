@@ -206,7 +206,7 @@ func (a *Auth) Revoke(ctx context.Context) error {
 func (a *Auth) revokeToken(ctx context.Context, clientID, token string) error {
 	form := url.Values{"client_id": {clientID}, "token": {token}}.Encode()
 	resp, err := a.client.Send(ctx, func() (*http.Request, error) {
-		req, err := http.NewRequest(http.MethodPost, revokeURL, strings.NewReader(form))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, revokeURL, strings.NewReader(form))
 		if err == nil {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
@@ -268,7 +268,7 @@ func (a *Auth) validate(ctx context.Context) error {
 			}
 			token := session.AccessToken
 			resp, err := a.client.Send(ctx, func() (*http.Request, error) {
-				req, err := http.NewRequest(http.MethodGet, validateURL, nil)
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, validateURL, nil)
 				if err == nil {
 					req.Header.Set("Authorization", "OAuth "+token)
 				}
@@ -346,7 +346,7 @@ func (a *Auth) startExpiryTimer(expiresAt time.Time) {
 
 func (a *Auth) fetchDeviceID(ctx context.Context) (string, error) {
 	_, err := a.client.Send(ctx, func() (*http.Request, error) {
-		req, err := http.NewRequest(http.MethodGet, a.client.Info.URL, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.client.Info.URL, nil)
 		if err == nil {
 			a.applyHeaders(req, false)
 		}

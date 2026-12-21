@@ -208,7 +208,7 @@ func (c *Client) attempt(ctx context.Context, req *http.Request) (*Response, err
 
 // Get sends an authenticated-client GET request, see Send.
 func (c *Client) Get(ctx context.Context, rawURL string) (*Response, error) {
-	return c.Send(ctx, func() (*http.Request, error) { return http.NewRequest(http.MethodGet, rawURL, nil) }, time.Time{})
+	return c.Send(ctx, func() (*http.Request, error) { return http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil) }, time.Time{})
 }
 
 func (c *Client) anonRequest(ctx context.Context, method, rawURL string, body io.Reader) (*http.Request, error) {
@@ -465,7 +465,7 @@ func (c *Client) gqlAttempt(ctx context.Context, body []byte) ([]gqlItem, error)
 	}
 	defer release()
 	resp, err := c.Send(ctx, func() (*http.Request, error) {
-		req, err := http.NewRequest(http.MethodPost, gqlURL, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, gqlURL, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
