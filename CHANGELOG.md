@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Fixed
 
 - The Settings page no longer reloads the settings over and over
+- A watch streak kept before a restart is no longer counted again after it
 
 ## [1.1.0] - 2026-12-21
 

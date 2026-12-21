@@ -143,6 +143,8 @@ type channelPoints struct {
 	channels []*PointsChannel
 	unknown  map[int64]bool
 	checked  map[int64]bool
+	// kept holds the broadcast whose watch streak was last reported, per channel.
+	kept map[int64]int64
 }
 
 func newChannelPoints(m *Miner) *channelPoints {
@@ -154,6 +156,7 @@ func newChannelPoints(m *Miner) *channelPoints {
 		raids:    map[int64]bool{},
 		unknown:  map[int64]bool{},
 		checked:  map[int64]bool{},
+		kept:     map[int64]int64{},
 	}
 }
 
@@ -399,17 +402,15 @@ func (cp *channelPoints) refreshStreaks(ctx context.Context) error {
 	for _, p := range cp.channels {
 		before := p.Streak
 		if s, ok := streaks[p.Channel.ID]; ok {
-			earned := false
-			if start, ok := starts[p.Channel.ID]; ok && s.achievedAt != nil {
-				if at, err := time.Parse(time.RFC3339, *s.achievedAt); err == nil && !at.Before(start) {
-					earned = true
-				}
-			}
+			start, live := starts[p.Channel.ID]
+			earned, report := streakAchieved(s.achievedAt, live, start, m.startedAt)
 			p.applyStreak(s.value, earned)
+			if report {
+				cp.onStreakTransition(p, before)
+			}
 		} else {
 			p.applyStreak(0, false)
 		}
-		cp.onStreakTransition(p, before)
 		if before != p.Streak {
 			changed = true
 		}
@@ -420,9 +421,29 @@ func (cp *channelPoints) refreshStreaks(ctx context.Context) error {
 	return nil
 }
 
+// streakAchieved reports whether the streak was kept during the current stream, and whether it was kept
+// after the miner started, as one kept before was already counted.
+func streakAchieved(achievedAt *string, live bool, streamStart, minerStart time.Time) (earned, report bool) {
+	if !live || achievedAt == nil {
+		return false, false
+	}
+	at, err := time.Parse(time.RFC3339, *achievedAt)
+	if err != nil || at.Before(streamStart) {
+		return false, false
+	}
+	return true, !at.Before(minerStart)
+}
+
 func (cp *channelPoints) onStreakTransition(p *PointsChannel, before StreakState) {
 	if before != StreakPending || p.Streak != StreakEarned {
 		return
+	}
+	if p.Channel.Stream != nil {
+		broadcast := p.Channel.Stream.BroadcastID
+		if broadcast != 0 && cp.kept[p.Channel.ID] == broadcast {
+			return
+		}
+		cp.kept[p.Channel.ID] = broadcast
 	}
 	count := ""
 	if p.StreakCount != nil {

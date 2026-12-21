@@ -239,3 +239,53 @@ func TestSetAvatar(t *testing.T) {
 		t.Errorf("avatar = %q", got)
 	}
 }
+
+func TestStreakAchieved(t *testing.T) {
+	stream := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	miner := stream.Add(time.Hour)
+	at := func(d time.Duration) *string { return new(stream.Add(d).Format(time.RFC3339)) }
+	tests := []struct {
+		name           string
+		achievedAt     *string
+		live           bool
+		earned, report bool
+	}{
+		{"offline", at(2 * time.Hour), false, false, false},
+		{"never", nil, true, false, false},
+		{"previous stream", at(-time.Minute), true, false, false},
+		{"before the miner started", at(30 * time.Minute), true, true, false},
+		{"while running", at(2 * time.Hour), true, true, true},
+	}
+	for _, tt := range tests {
+		earned, report := streakAchieved(tt.achievedAt, tt.live, stream, miner)
+		if earned != tt.earned || report != tt.report {
+			t.Errorf("%s: got %v, %v, want %v, %v", tt.name, earned, report, tt.earned, tt.report)
+		}
+	}
+}
+
+func TestStreakReportedOncePerStream(t *testing.T) {
+	m := newTestMiner(t)
+	kept := 0
+	m.hooks.StreakKept = func(*model.Channel) { kept++ }
+	ch := model.UserChannel(1, "one", "One")
+	keep := func() {
+		p := newPointsChannel(ch)
+		p.updateStreak()
+		p.onStreakEarned()
+		m.points.onStreakTransition(p, StreakPending)
+	}
+
+	live(ch, 100)
+	keep()
+	// Mining restarted: the channel list is built again for the same stream.
+	keep()
+	if kept != 1 {
+		t.Fatalf("kept %d times in one stream, want 1", kept)
+	}
+	live(ch, 200)
+	keep()
+	if kept != 2 {
+		t.Errorf("kept %d times after a new stream, want 2", kept)
+	}
+}
