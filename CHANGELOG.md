@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+
+- Updated dependencies
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
