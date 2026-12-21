@@ -431,3 +431,17 @@ func TestBadgeCheckAfterRun(t *testing.T) {
 		})
 	})
 }
+
+func TestApplyStreamsMarksOffline(t *testing.T) {
+	m := newTestMiner(t)
+	ended, unknown, on := model.UserChannel(1, "a", ""), model.UserChannel(2, "b", ""), model.UserChannel(3, "c", "")
+	live(ended, 1)
+	live(unknown, 2)
+	m.applyStreams([]*model.Channel{ended, unknown, on}, map[int64]model.StreamUser{
+		1: {ID: 1},
+		3: {ID: 3, Stream: &model.StreamData{ID: 5}},
+	}, nil)
+	if ended.Online() || unknown.Online() || !on.Online() {
+		t.Errorf("online = %v, %v, %v, want only the last", ended.Online(), unknown.Online(), on.Online())
+	}
+}
