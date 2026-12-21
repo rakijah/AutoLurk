@@ -5,19 +5,27 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 > [!WARNING]
 > AutoLurk is currently designed to be hosted on a home server. The web interface has no password and anyone who can reach it can control it and your linked Twitch accounts. Keep it inside your local network or VPN.
 
+
+## Features
+
+- A web interface, compatible with desktop and mobile
+- Uses ~50MB of memory
+- Earn channel points (including bonus chests and raids), watch streaks and drops automatically
+- Farm on multiple Twitch accounts at once, each with its own separate settings
+- Receive notifications via [ntfy](https://ntfy.sh)
+
 ## Screenshots
 
 ![The AutoLurk status page](assets/status_page.png)
+
+<details>
+<summary>More</summary>
 
 ![The AutoLurk campaigns page](assets/campaigns_page.png)
 
 ![The AutoLurk settings page](assets/settings_page.png)
 
-## Features
-
-- Earn channel points (including bonus chests and raids), watch streaks and drops automatically
-- Farm on multiple Twitch accounts at once, each with its own separate settings
-- Receive notifications via [ntfy](https://ntfy.sh)
+</details>
 
 ## Getting started
 
@@ -34,7 +42,7 @@ curl -O https://raw.githubusercontent.com/rakijah/AutoLurk/main/compose.yaml
 docker compose up -d
 ```
 
-Open `http://<server>:<port>` and follow the login steps on the Status page.
+Open `http://<server>:8080` and follow the login steps on the Status page.
 
 To update:
 
@@ -45,7 +53,11 @@ docker compose up -d
 
 ### Environment variables
 
-To adjust these, create a file named `.env` in the same folder as `compose.yaml` and add one or more of these variables per line (e.g. `AUTOLURK_PORT=80`):
+To adjust these, download the example file as `.env` into the same folder as `compose.yaml`, then uncomment and change the lines you need (e.g. `AUTOLURK_PORT=80`):
+
+```sh
+curl -o .env https://raw.githubusercontent.com/rakijah/AutoLurk/main/.env.example
+```
 
 | Variable | Default | Description |
 |---|---|---|
@@ -58,6 +70,13 @@ To adjust these, create a file named `.env` in the same folder as `compose.yaml`
 After updating `.env`, restart the server with `docker compose up -d` to make your changes take effect.
 
 ## Development
+
+### Tech stack
+
+- Backend: ASP.NET Core (.NET 11)
+- Frontend: Svelte 5 (TypeScript 6)
+
+### Building
 
 Requires the .NET 11 SDK and Node.js 24 or newer.
 
