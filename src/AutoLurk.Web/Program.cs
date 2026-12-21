@@ -172,6 +172,11 @@ api.MapGet("/channels/lookup", async (string? name, AccountMiner miner, Cancella
     var (channel, error) = await miner.LookUpChannelAsync(name, cancellationToken);
     return channel is not null ? Results.Ok(channel) : Error(error!);
 });
+api.MapGet("/categories", async (string? query, AccountMiner miner, CancellationToken cancellationToken) =>
+{
+    var (categories, error) = await miner.SearchCategoriesAsync(query, cancellationToken);
+    return categories is not null ? Results.Ok(categories) : Error(error!);
+});
 api.MapPut("/points-channels/{id:long}", async (long id, AccountMiner miner, CancellationToken cancellationToken) =>
     await miner.AddPointsChannelAsync(id, cancellationToken) is { } error ? Error(error) : Results.NoContent());
 api.MapPost("/channels/{id:long}/watch", async (long id, AccountMiner miner) =>

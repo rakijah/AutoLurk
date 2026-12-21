@@ -3,12 +3,14 @@
   import { onMount } from 'svelte';
   import GameList from '../components/GameList.svelte';
   import { errorText, get, send } from '../lib/api';
+  import { searchCategories } from '../lib/categories';
   import { channelKey, channelLabel, lookUpChannel } from '../lib/channels';
   import { formatDateTime, formatNumber } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type {
     AlertType,
     BadgeChannel,
+    Category,
     ChannelEntry,
     Notifications,
     PointsChannel,
@@ -20,7 +22,7 @@
   let { status }: { status: Status } = $props();
 
   let settings = $state.raw<Settings | null>(null);
-  let games = $state.raw<string[]>([]);
+  let games = $state.raw<Category[]>([]);
   let badgeChannels = $state.raw<BadgeChannel[]>([]);
   let pointsChannels = $state.raw<PointsChannel[]>([]);
   let error = $state('');
@@ -45,7 +47,7 @@
 
   type SettingsResponse = {
     settings: Settings;
-    games: string[];
+    games: Category[];
     badgeChannels: BadgeChannel[];
     pointsChannels: PointsChannel[];
   };
@@ -270,7 +272,7 @@
 {#if settings}
   <div class="columns">
     <section class="panel">
-      <h2>What to mine</h2>
+      <h2>Drops</h2>
       <div class="field">
         <label for="mode">Games</label>
         <select
@@ -278,7 +280,7 @@
           value={settings.priorityMode}
           onchange={(e) => update({ priorityMode: e.currentTarget.value as Settings['priorityMode'] })}
         >
-          <option value="priorityOnly">Only games in the priority list</option>
+          <option value="priorityOnly">Only categories in the whitelist</option>
           <option value="endingSoonest">All games, ending soonest first</option>
           <option value="lowAvailabilityFirst">All games, least time to spare first</option>
         </select>
@@ -291,11 +293,51 @@
       </fieldset>
       <p id="types-hint" class="small muted">
         {settings.priorityMode === 'priorityOnly'
-          ? 'Only used when mining all games. Games in the priority list are mined with all drop types.'
-          : 'Games in the priority list are mined first, with all drop types.'}
+          ? 'Only used when mining all games. Categories in the whitelist are mined with all drop types.'
+          : 'Categories in the whitelist are mined first, with all drop types.'}
       </p>
       {@render option('availableDropsCheck', 'Only use channels that list the drop')}
+      <GameList
+        embedded
+        title="Whitelist / Priority"
+        ordered
+        names={settings.priority}
+        suggestions={games}
+        search={searchCategories}
+        onchange={(priority) => update({ priority })}
+      />
+      <GameList
+        embedded
+        title="Blacklist"
+        names={settings.exclude}
+        suggestions={games}
+        search={searchCategories}
+        onchange={(exclude) => update({ exclude })}
+      />
     </section>
+
+    <GameList
+      title="Channel badges"
+      names={settings.badgeChannels.map(channelKey)}
+      inputLabel="Channel name or link"
+      emptyText="No channels."
+      normalize={findChannel}
+      {label}
+      notify
+      avatar={(key) => channel(key)?.avatarUrl}
+      onchange={(keys) => update({ badgeChannels: keys.map(badgeEntry) })}
+    >
+      {#snippet hint()}
+        <p class="small muted">
+          Badges that streamers set up for their own channel. A listed channel is watched first while it is live, and
+          removed from the list once its watch badge is earned.
+        </p>
+      {/snippet}
+      {#snippet details(key)}
+        {const info = $derived(badgeChannels.find((b) => String(b.id) === key))}
+        <p class="small {info?.state === 'notFound' ? 'bad' : 'muted'}">{badgeText(info)}</p>
+      {/snippet}
+    </GameList>
 
     <section class="panel">
       <h2>Intervals</h2>
@@ -321,44 +363,6 @@
         'The channel is then skipped for 30 minutes.',
       )}
     </section>
-
-    <GameList
-      title="Priority list"
-      ordered
-      names={settings.priority}
-      suggestions={games}
-      onchange={(priority) => update({ priority })}
-    />
-
-    <GameList
-      title="Channel badges"
-      names={settings.badgeChannels.map(channelKey)}
-      inputLabel="Channel name or link"
-      emptyText="No channels."
-      normalize={findChannel}
-      {label}
-      notify
-      avatar={(key) => channel(key)?.avatarUrl}
-      onchange={(keys) => update({ badgeChannels: keys.map(badgeEntry) })}
-    >
-      {#snippet hint()}
-        <p class="small muted">
-          Badges that streamers set up for their own channel. A listed channel is watched first while it is live, and
-          removed from the list once its watch badge is earned.
-        </p>
-      {/snippet}
-      {#snippet details(key)}
-        {const info = $derived(badgeChannels.find((b) => String(b.id) === key))}
-        <p class="small {info?.state === 'notFound' ? 'bad' : 'muted'}">{badgeText(info)}</p>
-      {/snippet}
-    </GameList>
-
-    <GameList
-      title="Excluded games"
-      names={settings.exclude}
-      suggestions={games}
-      onchange={(exclude) => update({ exclude })}
-    />
 
     {#if notifications}
       <section class="panel">

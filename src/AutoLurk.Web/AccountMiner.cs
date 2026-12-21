@@ -486,9 +486,9 @@ public sealed partial class AccountMiner : IDisposable
                 settings.StallTimeoutMinutes),
             _miner.Inventory
                 .Where(c => !c.IsChannelBadge)
-                .Select(c => c.Game.Name)
-                .Distinct()
-                .Order(StringComparer.OrdinalIgnoreCase)
+                .DistinctBy(c => c.Game.Name)
+                .OrderBy(c => c.Game.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(c => DtoMapper.Category(c.Game.Name, c.ImageUrl))
                 .ToList(),
             settings.BadgeChannels.Select(c => DtoMapper.BadgeChannel(c.Id, _miner)).ToList(),
             settings.PointsChannels.Select(c => DtoMapper.PointsChannel(c.Id, _miner)).ToList());
@@ -702,6 +702,21 @@ public sealed partial class AccountMiner : IDisposable
             if ((await _miner.LookUpLoginsAsync([login], ct)).FirstOrDefault() is not { } user)
                 return (null, $"There is no Twitch channel named {login}");
             return (DtoMapper.ChannelEntry(await _thread.InvokeAsync(() => _miner.Entry(user))), null);
+        }
+        catch (Exception ex) when (ex is GqlException or HttpRequestException)
+        {
+            return (null, $"Twitch couldn't be reached: {ex.Message}");
+        }
+    }
+
+    public async Task<(List<CategoryDto>? Categories, string? Error)> SearchCategoriesAsync(string? query, CancellationToken ct)
+    {
+        if (query?.Trim() is not { Length: >= 2 } trimmed)
+            return ([], null);
+        try
+        {
+            var found = await _miner.SearchCategoriesAsync(trimmed, ct);
+            return (found.Select(c => DtoMapper.Category(c.Name, c.BoxArtUrl)).ToList(), null);
         }
         catch (Exception ex) when (ex is GqlException or HttpRequestException)
         {
