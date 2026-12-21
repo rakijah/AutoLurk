@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Changed
 
 - `AUTOLURK_HOSTS` takes host names separated by commas
+- A channel watched outside AutoLurk is shown as watched for 6 minutes after its last channel points instead of 11
 - Updated dependencies
 
 ### Fixed

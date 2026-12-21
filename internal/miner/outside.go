@@ -21,8 +21,8 @@ type OutsideWatch struct {
 }
 
 const (
-	// Watch points arrive about every 5 minutes.
-	outsidePointsTimeout = 11 * time.Minute
+	// Watch points arrive about every 5 minutes, so this allows one round to be late.
+	outsidePointsTimeout = 6 * time.Minute
 	// Points can arrive a little after AutoLurk stops watching a channel.
 	recentWatch = 7 * time.Minute
 )
