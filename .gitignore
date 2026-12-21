@@ -56,7 +56,7 @@ CodeCoverage/
 TestResult.xml
 nunit-*.xml
 
-internal/
+reference/
 # Runtime data
 settings.json
 session.json
