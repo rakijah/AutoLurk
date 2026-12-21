@@ -793,7 +793,8 @@ func (m *Miner) waitForRetry(ctx context.Context, err error, delay time.Duration
 }
 
 func (m *Miner) maintenance(ctx context.Context) error {
-	nextPeriod := time.Now().Add(m.Settings.CampaignUpdateInterval())
+	// Only the wall clock counts, like in delayUntil, or the loop would spin after a clock jump.
+	nextPeriod := time.Now().Add(m.Settings.CampaignUpdateInterval()).Round(0)
 	for time.Now().Before(nextPeriod) {
 		nextTrigger := nextPeriod
 		for len(m.maintenanceTriggers) > 0 && !m.maintenanceTriggers[0].After(nextTrigger) {
