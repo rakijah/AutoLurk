@@ -2,8 +2,10 @@ package twitch
 
 import (
 	"encoding/json/v2"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -101,4 +103,28 @@ func TestData(t *testing.T) {
 	if _, ok := Data[user]([]byte(`{"errors": []}`)); ok {
 		t.Error("read data from a response without it")
 	}
+}
+
+func TestClosedAuthKeepsNewLogin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &SessionStore{Path: filepath.Join(t.TempDir(), "session.json")}
+		login := NewLogin()
+		old := NewClient(AndroidApp, login, store, func(string) {})
+		old.Auth.mu.Lock()
+		close(old.Auth.loggedIn)
+		old.Auth.startExpiryTimer(time.Now().Add(time.Hour))
+		old.Auth.mu.Unlock()
+		old.Close()
+
+		if err := store.Save(Session{AccessToken: "new"}); err != nil {
+			t.Fatal(err)
+		}
+		login.update("Logged in", 1, "a", time.Time{})
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		old.Auth.Expire("Login expired")
+		if store.Load().AccessToken != "new" || !login.State().LoggedIn() {
+			t.Error("the closed run cleared the new login")
+		}
+	})
 }
