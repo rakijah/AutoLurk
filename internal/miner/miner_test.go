@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -295,9 +296,7 @@ func TestUncountedPick(t *testing.T) {
 	progress := func(status string, minutes int, window bool) *model.RewardProgress {
 		p := &model.RewardProgress{Status: &status, CurrentMinutesWatched: twitch.Int(minutes)}
 		if window {
-			p.CurrentWindow = &struct {
-				StartedAt string `json:"startedAt"`
-			}{StartedAt: "2026-12-21T18:34:05Z"}
+			p.CurrentWindow = &model.ProgressWindow{StartedAt: "2026-12-21T18:34:05Z"}
 		}
 		return p
 	}
@@ -388,5 +387,23 @@ func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
 	cancel()
 	if err := <-done; err == nil {
 		t.Error("the watch loop didn't stop")
+	}
+}
+
+func TestRewardClaimReportedOnce(t *testing.T) {
+	m := newTestMiner(t)
+	var claimed []string
+	m.SetHooks(Hooks{DropClaimed: func(d *model.Drop) { claimed = append(claimed, d.ID) }})
+	c := &model.Campaign{Name: "Holiday", Game: model.Game{Name: "Just Chatting"}}
+	seen := &model.Drop{ID: "seen", Campaign: c}
+	before := &model.Drop{ID: "before", Campaign: c, IsClaimed: true}
+
+	m.noteRewardClaim(seen)
+	m.noteRewardClaim(before)
+	seen.IsClaimed = true
+	m.noteRewardClaim(seen)
+	m.noteRewardClaim(seen)
+	if !slices.Equal(claimed, []string{"seen"}) {
+		t.Errorf("claimed = %v", claimed)
 	}
 }

@@ -1,3 +1,5 @@
+import type { Repeats } from './types';
+
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -17,5 +19,8 @@ export function formatMinutes(total: number): string {
   if (days > 0) return `${days}d ${hours}h`;
   return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }
+
+/** The day a reward watched on several days is on, as a prefix. */
+export const dayText = (r: Repeats | null) => (r ? `Day ${r.done + 1} of ${r.total}, ` : '');
 
 export const minutesUntil = (value: string, now: number) => (new Date(value).getTime() - now) / 60_000;

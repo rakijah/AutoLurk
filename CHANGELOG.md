@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format is based on 
 - The Settings page no longer reloads the settings over and over
 - A watch streak kept before a restart is no longer counted again after it
 - A reward that has to be chosen on Twitch first, like the Pokémon evolutions, is set aside after 10 minutes without progress instead of being watched for nothing
+- A reward watched on several days, like the Pokémon evolutions, shows which day it's on and when the next day opens, instead of showing as earned after the first day
+- A reward from a reward campaign is added to the claimed drops once Twitch reports it claimed
 - A channel watched outside AutoLurk is no longer shown as watched forever when AutoLurk has nothing else to watch
 
 ## [1.1.0] - 2026-12-21

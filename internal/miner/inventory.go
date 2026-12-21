@@ -233,6 +233,11 @@ func (m *Miner) fetchInventory(ctx context.Context) error {
 		return err
 	}
 
+	for _, d := range m.drops {
+		if d.RewardStatus == model.RewardWaiting && d.NextRepeatAt.Before(nextUpdate) {
+			triggers[d.NextRepeatAt.UTC()] = true
+		}
+	}
 	now := time.Now()
 	for t := range triggers {
 		if t.After(now) {
@@ -431,6 +436,9 @@ type channelProgressResponse struct {
 			ID               string `json:"id"`
 			ProgressCriteria *struct {
 				IsAutoProgressable *bool `json:"isAutoProgressable"`
+				RepeatableConfig   *struct {
+					RepeatableTimes twitch.Int `json:"repeatableTimes"`
+				} `json:"repeatableConfig"`
 			} `json:"progressCriteria"`
 			Self *model.RewardProgress `json:"self"`
 		} `json:"rewardGroups"`
@@ -466,24 +474,32 @@ func (m *Miner) applyChannelProgress(ctx context.Context, channelID int64, watch
 			if d == nil {
 				continue
 			}
-			wasClaimed := d.IsClaimed
-			d.ApplyRewardProgress(group.Self)
+			auto, repeats := true, 0
+			if pc := group.ProgressCriteria; pc != nil {
+				auto = pc.IsAutoProgressable == nil || *pc.IsAutoProgressable
+				if pc.RepeatableConfig != nil {
+					repeats = int(pc.RepeatableConfig.RepeatableTimes)
+				}
+			}
+			d.ApplyRewardProgress(group.Self, repeats)
 			if !c.IsChannelBadge {
-				auto := group.ProgressCriteria == nil || group.ProgressCriteria.IsAutoProgressable == nil ||
-					*group.ProgressCriteria.IsAutoProgressable
 				m.checkUncounted(d, uncountedPick(auto, group.Self), watched != nil && m.activeCampaign(watched) == c)
-				continue
 			}
-			if !d.IsClaimed {
-				m.badgeDropsProgress[d.ID] = true
-			} else if !wasClaimed && m.badgeDropsProgress[d.ID] {
-				delete(m.badgeDropsProgress, d.ID)
-				m.onDropClaimed(d)
-			}
+			m.noteRewardClaim(d)
 		}
 	}
 	m.removeEarnedBadgeChannels()
 	return true, nil
+}
+
+// noteRewardClaim reports a reward as claimed when it turns claimed after it was seen unfinished.
+func (m *Miner) noteRewardClaim(d *model.Drop) {
+	if !d.IsClaimed {
+		m.unclaimedRewards[d.ID] = true
+	} else if m.unclaimedRewards[d.ID] {
+		delete(m.unclaimedRewards, d.ID)
+		m.onDropClaimed(d)
+	}
 }
 
 func (m *Miner) removeEarnedBadgeChannels() {

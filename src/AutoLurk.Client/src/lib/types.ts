@@ -22,6 +22,14 @@ export interface Progress {
   currentMinutes: number;
   requiredMinutes: number;
   endsAt: string;
+  repeats: Repeats | null;
+}
+
+/** The days of a reward that has to be watched on several days. */
+export interface Repeats {
+  done: number;
+  total: number;
+  nextAt: string | null;
 }
 
 export interface Channel {
@@ -88,6 +96,7 @@ export type DropStatus =
   | 'linkToClaim'
   | 'claimOnTwitch'
   | 'earned'
+  | 'nextRepeat'
   | 'claimed'
   | 'unavailable'
   | 'unknown'
@@ -104,6 +113,7 @@ export interface Drop {
   ignored: boolean;
   startsAt: string;
   endsAt: string;
+  repeats: Repeats | null;
 }
 
 export interface Campaign {

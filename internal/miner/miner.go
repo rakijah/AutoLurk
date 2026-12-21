@@ -134,7 +134,7 @@ type Miner struct {
 	setAside            map[string]time.Time
 	selected            *model.Channel
 	idleReason          string
-	badgeDropsProgress  map[string]bool
+	unclaimedRewards    map[string]bool
 	badgeChecks         map[int64]bool
 	startedAt           time.Time
 	reportedClaims      map[string]bool
@@ -172,31 +172,31 @@ type elsewhere struct {
 // New creates a miner. The hooks may be set until Run is called.
 func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *slog.Logger) *Miner {
 	m := &Miner{
-		Settings:           s,
-		Login:              twitch.NewLogin(),
-		sessionPath:        sessionPath,
-		cache:              cache,
-		log:                log,
-		channels:           map[int64]*model.Channel{},
-		drops:              map[string]*model.Drop{},
-		campaigns:          map[string]*model.Campaign{},
-		badgeDropsProgress: map[string]bool{},
-		badgeChecks:        map[int64]bool{},
-		uncountedSince:     map[string]time.Time{},
-		setAside:           map[string]time.Time{},
-		startedAt:          time.Now(),
-		reportedClaims:     map[string]bool{},
-		unknownBadges:      map[int64]bool{},
-		checkedBadges:      map[int64]bool{},
-		topicChannels:      map[int64]bool{},
-		raidChannels:       map[int64]bool{},
-		stalled:            map[int64]time.Time{},
-		avatars:            map[string]string{},
-		avatarLookups:      map[string]bool{},
-		status:             "Idle",
-		activity:           ActivityDefault,
-		primaryReason:      ReasonNone,
-		secondReason:       ReasonNone,
+		Settings:         s,
+		Login:            twitch.NewLogin(),
+		sessionPath:      sessionPath,
+		cache:            cache,
+		log:              log,
+		channels:         map[int64]*model.Channel{},
+		drops:            map[string]*model.Drop{},
+		campaigns:        map[string]*model.Campaign{},
+		unclaimedRewards: map[string]bool{},
+		badgeChecks:      map[int64]bool{},
+		uncountedSince:   map[string]time.Time{},
+		setAside:         map[string]time.Time{},
+		startedAt:        time.Now(),
+		reportedClaims:   map[string]bool{},
+		unknownBadges:    map[int64]bool{},
+		checkedBadges:    map[int64]bool{},
+		topicChannels:    map[int64]bool{},
+		raidChannels:     map[int64]bool{},
+		stalled:          map[int64]time.Time{},
+		avatars:          map[string]string{},
+		avatarLookups:    map[string]bool{},
+		status:           "Idle",
+		activity:         ActivityDefault,
+		primaryReason:    ReasonNone,
+		secondReason:     ReasonNone,
 	}
 	m.points = newChannelPoints(m)
 	m.outside = newOutsideWatching()

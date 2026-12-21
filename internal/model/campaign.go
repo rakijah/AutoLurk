@@ -130,7 +130,7 @@ func (c *Campaign) CanPin() bool {
 	now := time.Now()
 	return slices.ContainsFunc(c.Drops, func(d *Drop) bool {
 		return !d.IsClaimed && !d.IsIgnored() && d.RequiredMinutes > 0 && d.EndsAt.After(now) &&
-			(!c.IsReward || d.RewardStatus == RewardInProgress) &&
+			(!c.IsReward || d.RewardActive()) &&
 			slices.ContainsFunc(d.Benefits, func(b Benefit) bool { return b.IsBadgeOrEmote() || c.Linked })
 	})
 }

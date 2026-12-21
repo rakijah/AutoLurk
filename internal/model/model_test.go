@@ -173,17 +173,71 @@ func TestApplyRewardProgress(t *testing.T) {
 	}
 	d := c.Drops[0]
 	status := "IN_PROGRESS"
-	d.ApplyRewardProgress(&RewardProgress{Status: &status, CurrentMinutesWatched: 90})
+	d.ApplyRewardProgress(&RewardProgress{Status: &status, CurrentMinutesWatched: 90}, 0)
 	if d.RewardStatus != RewardEarned || d.RealCurrentMinutes != 60 || d.IsClaimed {
 		t.Errorf("drop = %+v", d)
 	}
 	status = "FULFILLED"
-	d.ApplyRewardProgress(&RewardProgress{Status: &status})
+	d.ApplyRewardProgress(&RewardProgress{Status: &status}, 0)
 	if !d.IsClaimed {
 		t.Error("fulfilled drop isn't claimed")
 	}
-	d.ApplyRewardProgress(nil)
+	d.ApplyRewardProgress(nil, 0)
 	if d.RewardStatus != RewardLocked {
 		t.Errorf("status = %v", d.RewardStatus)
+	}
+}
+
+func TestApplyRepeatedRewardProgress(t *testing.T) {
+	c, err := NewCampaign(settings.Default(), campaignJSON(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.IsReward = true
+	d := c.Drops[0]
+	now := time.Now().UTC()
+	window := func(start time.Time) *RewardProgress {
+		p := &RewardProgress{Status: new("IN_PROGRESS")}
+		p.CurrentWindow = &ProgressWindow{start.Format(time.RFC3339), start.Add(24 * time.Hour).Format(time.RFC3339)}
+		return p
+	}
+
+	p := window(now.Add(-time.Hour))
+	p.CurrentMinutesWatched, p.GrantCount = 20, 1
+	d.ApplyRewardProgress(p, 3)
+	if d.RewardStatus != RewardInProgress || d.RealCurrentMinutes != 20 || d.RepeatsDone != 1 || d.Repeats != 3 {
+		t.Errorf("day 2 in progress: %+v", d)
+	}
+
+	p.CurrentMinutesWatched, p.GrantCount = 60, 2
+	d.ApplyRewardProgress(p, 3)
+	if d.RewardStatus != RewardWaiting || d.RewardActive() || !d.NextRepeatAt.Equal(now.Add(23*time.Hour).Truncate(time.Second)) {
+		t.Errorf("day 2 done: status %v, next %v", d.RewardStatus, d.NextRepeatAt)
+	}
+	if d.baseCanEarn() {
+		t.Error("a reward done for the day can still be earned")
+	}
+
+	p = window(now.Add(-25 * time.Hour))
+	p.CurrentMinutesWatched, p.GrantCount = 60, 2
+	d.ApplyRewardProgress(p, 3)
+	if d.RewardStatus != RewardInProgress || d.RealCurrentMinutes != 0 {
+		t.Errorf("after the window: status %v, minutes %d", d.RewardStatus, d.RealCurrentMinutes)
+	}
+
+	p.NextEligibleAt = new(now.Add(time.Hour).Format(time.RFC3339))
+	d.ApplyRewardProgress(p, 3)
+	if d.RewardStatus != RewardWaiting {
+		t.Errorf("before the next eligible time: status %v", d.RewardStatus)
+	}
+	d.NextRepeatAt = now.Add(-time.Minute)
+	if !d.RewardActive() {
+		t.Error("the next day opened, but the reward isn't active")
+	}
+
+	p.Status = new("CLAIMED")
+	d.ApplyRewardProgress(p, 3)
+	if !d.IsClaimed || d.Repeats != 0 {
+		t.Errorf("claimed: %+v", d)
 	}
 }

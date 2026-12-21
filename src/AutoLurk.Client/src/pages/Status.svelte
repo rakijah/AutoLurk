@@ -6,7 +6,7 @@
   import PointsBadges from '../components/PointsBadges.svelte';
   import Spinner from '../components/Spinner.svelte';
   import { errorText, get, send } from '../lib/api';
-  import { formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
+  import { dayText, formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type { Channel, ClaimedDrop, OutsideWatch, Settings, Status } from '../lib/types';
 
@@ -180,7 +180,7 @@
       <div class="meter">
         <div class="row spread">
           <span id="drop-progress">Drop: {formatPercent(progress.dropProgress)}</span>
-          <span class="muted">{progress.currentMinutes} of {progress.requiredMinutes} min</span>
+          <span class="muted">{dayText(progress.repeats)}{progress.currentMinutes} of {progress.requiredMinutes} min</span>
         </div>
         <progress value={progress.dropProgress} aria-labelledby="drop-progress"></progress>
       </div>

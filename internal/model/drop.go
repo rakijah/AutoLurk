@@ -54,6 +54,8 @@ const (
 	RewardLocked
 	RewardInProgress
 	RewardEarned
+	// RewardWaiting has today's minutes of a repeated reward done; the next repeat opens at NextRepeatAt.
+	RewardWaiting
 	RewardClaimable
 	RewardClaimed
 )
@@ -73,6 +75,10 @@ type Drop struct {
 	RealCurrentMinutes  int
 	ExtraCurrentMinutes int
 	RewardStatus        RewardStatus
+	// Repeats is how many times the minutes have to be watched, once per day, if more than once.
+	Repeats      int
+	RepeatsDone  int
+	NextRepeatAt time.Time
 }
 
 func newDrop(c *Campaign, data DropData, claimed map[string]time.Time) (*Drop, error) {
@@ -217,7 +223,7 @@ func (d *Drop) RewardsText() string {
 
 func (d *Drop) baseEarnConditions() bool {
 	c := d.Campaign
-	if c.IsReward && d.RewardStatus != RewardInProgress {
+	if c.IsReward && !d.RewardActive() {
 		return false
 	}
 	if !d.PreconditionsMet() || d.IsClaimed || d.IsIgnored() {
@@ -254,8 +260,10 @@ func (d *Drop) CanEarn(ch *Channel, ignoreChannelStatus bool) bool {
 	return d.baseCanEarn() && d.Campaign.baseCanEarn(ch, ignoreChannelStatus)
 }
 
-// ApplyRewardProgress applies the progress Twitch reports for a reward campaign; nil means none.
-func (d *Drop) ApplyRewardProgress(p *RewardProgress) {
+// ApplyRewardProgress applies the progress Twitch reports for a reward campaign; nil means none. repeats is how
+// many times, once per day, the minutes have to be watched.
+func (d *Drop) ApplyRewardProgress(p *RewardProgress, repeats int) {
+	d.Repeats, d.RepeatsDone, d.NextRepeatAt = 0, 0, time.Time{}
 	switch {
 	case p != nil:
 		minutes := int(p.CurrentMinutesWatched)
@@ -272,6 +280,9 @@ func (d *Drop) ApplyRewardProgress(p *RewardProgress) {
 			d.RewardStatus = RewardClaimed
 		case status == "CLAIMABLE":
 			d.RewardStatus = RewardClaimable
+		case status == "IN_PROGRESS" && repeats > 1:
+			d.Repeats, d.RepeatsDone = repeats, int(p.GrantCount)
+			minutes = d.applyRepeat(p, minutes, nextEligible)
 		case status == "IN_PROGRESS" && (minutes >= d.RequiredMinutes || nextEligible.After(time.Now())):
 			d.RewardStatus = RewardEarned
 		case status == "IN_PROGRESS":
@@ -288,6 +299,34 @@ func (d *Drop) ApplyRewardProgress(p *RewardProgress) {
 	}
 	d.IsClaimed = d.RewardStatus == RewardClaimed
 	d.ExtraCurrentMinutes = 0
+}
+
+// applyRepeat sets the status of a repeated reward in progress and returns the minutes of the current repeat.
+func (d *Drop) applyRepeat(p *RewardProgress, minutes int, nextEligible time.Time) int {
+	now := time.Now()
+	var windowEnd time.Time
+	if p.CurrentWindow != nil {
+		windowEnd, _ = parseTime(p.CurrentWindow.ExpiresAt)
+	}
+	switch {
+	case nextEligible.After(now):
+		d.RewardStatus, d.NextRepeatAt = RewardWaiting, nextEligible
+	case !windowEnd.IsZero() && !windowEnd.After(now):
+		// Twitch keeps the minutes of the last window until the next one starts.
+		d.RewardStatus = RewardInProgress
+		return 0
+	case minutes >= d.RequiredMinutes:
+		d.RewardStatus, d.NextRepeatAt = RewardWaiting, windowEnd
+	default:
+		d.RewardStatus = RewardInProgress
+	}
+	return minutes
+}
+
+// RewardActive reports whether the reward can be progressed now.
+func (d *Drop) RewardActive() bool {
+	return d.RewardStatus == RewardInProgress ||
+		d.RewardStatus == RewardWaiting && !d.NextRepeatAt.IsZero() && !time.Now().Before(d.NextRepeatAt)
 }
 
 func (d *Drop) updateRealMinutes(delta int) {
@@ -332,11 +371,15 @@ func (d *Drop) String() string { return d.Name + " (" + d.RewardsText() + ")" }
 
 // RewardProgress is the progress of a reward group from DropChannelCampaignsProgress.
 type RewardProgress struct {
-	Status                *string    `json:"status"`
-	NextEligibleAt        *string    `json:"nextEligibleAt"`
-	CurrentMinutesWatched twitch.Int `json:"currentMinutesWatched"`
-	// CurrentWindow starts with the first minute Twitch counts.
-	CurrentWindow *struct {
-		StartedAt string `json:"startedAt"`
-	} `json:"currentWindow"`
+	Status                *string         `json:"status"`
+	NextEligibleAt        *string         `json:"nextEligibleAt"`
+	CurrentMinutesWatched twitch.Int      `json:"currentMinutesWatched"`
+	GrantCount            twitch.Int      `json:"grantCount"`
+	CurrentWindow         *ProgressWindow `json:"currentWindow"`
+}
+
+// ProgressWindow starts with the first minute Twitch counts and lasts one repeat.
+type ProgressWindow struct {
+	StartedAt string `json:"startedAt"`
+	ExpiresAt string `json:"expiresAt"`
 }

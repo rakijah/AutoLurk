@@ -74,6 +74,14 @@ type progressDTO struct {
 	CurrentMinutes           int          `json:"currentMinutes"`
 	RequiredMinutes          int          `json:"requiredMinutes"`
 	EndsAt                   time.Time    `json:"endsAt"`
+	Repeats                  *repeatsDTO  `json:"repeats"`
+}
+
+// repeatsDTO counts the days of a reward that has to be watched on several days.
+type repeatsDTO struct {
+	Done   int        `json:"done"`
+	Total  int        `json:"total"`
+	NextAt *time.Time `json:"nextAt"`
 }
 
 type pinDTO struct {
@@ -148,6 +156,7 @@ const (
 	dropLinkToClaim   dropStatus = "linkToClaim"
 	dropClaimOnTwitch dropStatus = "claimOnTwitch"
 	dropEarned        dropStatus = "earned"
+	dropNextRepeat    dropStatus = "nextRepeat"
 	dropClaimed       dropStatus = "claimed"
 	dropUnavailable   dropStatus = "unavailable"
 	dropUnknown       dropStatus = "unknown"
@@ -171,6 +180,7 @@ type dropDTO struct {
 	Ignored         bool         `json:"ignored"`
 	StartsAt        time.Time    `json:"startsAt"`
 	EndsAt          time.Time    `json:"endsAt"`
+	Repeats         *repeatsDTO  `json:"repeats"`
 }
 
 type settingsDTO struct {
@@ -394,7 +404,19 @@ func progressOf(d *model.Drop) *progressDTO {
 		CurrentMinutes:           min(d.CurrentMinutes(), d.RequiredMinutes),
 		RequiredMinutes:          d.RequiredMinutes,
 		EndsAt:                   d.EndsAt,
+		Repeats:                  repeatsOf(d),
 	}
+}
+
+func repeatsOf(d *model.Drop) *repeatsDTO {
+	if d.Repeats <= 1 {
+		return nil
+	}
+	r := &repeatsDTO{Done: d.RepeatsDone, Total: d.Repeats}
+	if d.RewardStatus == model.RewardWaiting && !d.RewardActive() {
+		r.NextAt = optTime(d.NextRepeatAt)
+	}
+	return r
 }
 
 func attentionOf(m *miner.Miner) []attention {
@@ -620,6 +642,7 @@ func dropOf(d *model.Drop) dropDTO {
 		Ignored:         d.IsIgnored(),
 		StartsAt:        d.StartsAt,
 		EndsAt:          d.EndsAt,
+		Repeats:         repeatsOf(d),
 	}
 }
 
@@ -642,10 +665,12 @@ func dropStatusOf(d *model.Drop) dropStatus {
 	if d.IsClaimed {
 		return dropClaimed
 	}
-	if d.Campaign.IsReward && d.RewardStatus != model.RewardInProgress {
+	if d.Campaign.IsReward && !d.RewardActive() {
 		switch d.RewardStatus {
 		case model.RewardEarned:
 			return dropEarned
+		case model.RewardWaiting:
+			return dropNextRepeat
 		case model.RewardClaimable:
 			return dropClaimOnTwitch
 		case model.RewardLocked:
