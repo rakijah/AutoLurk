@@ -28,8 +28,7 @@ const (
 	applyDelay        = time.Second
 	shutdownTimeout   = 8 * time.Second
 	statusMaxAge      = 10 * time.Second
-	// The inventory is refreshed hourly, so this means an hour of failed updates.
-	staleAfter = 2 * time.Hour
+	staleAfter        = 2 * time.Hour
 )
 
 type accountPaths struct{ dir string }
@@ -256,6 +255,9 @@ func (a *Account) alertConditions() []alerts.Condition {
 	return out
 }
 
+// maxUpdateAge allows for an hour of failed updates after the next one is due.
+func maxUpdateAge(interval time.Duration) time.Duration { return max(staleAfter, interval+time.Hour) }
+
 func (a *Account) isStale() bool {
 	m := a.miner
 	login := m.Login.State()
@@ -264,7 +266,7 @@ func (a *Account) isStale() bool {
 	}
 	updated := m.LastUpdated()
 	return time.Since(a.runningSince) > staleAfter && time.Since(a.loggedInSince) > staleAfter &&
-		(updated.IsZero() || time.Since(updated) > staleAfter)
+		(updated.IsZero() || time.Since(updated) > maxUpdateAge(m.Settings.CampaignUpdateInterval()))
 }
 
 func (a *Account) addLog(message string) {

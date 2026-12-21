@@ -157,3 +157,15 @@ func TestCrossOriginRejected(t *testing.T) {
 		t.Errorf("status %d, want 403", rec.Code)
 	}
 }
+
+func TestMaxUpdateAge(t *testing.T) {
+	for interval, want := range map[time.Duration]time.Duration{
+		10 * time.Minute: 2 * time.Hour,
+		time.Hour:        2 * time.Hour,
+		6 * time.Hour:    7 * time.Hour,
+	} {
+		if got := maxUpdateAge(interval); got != want {
+			t.Errorf("maxUpdateAge(%v) = %v, want %v", interval, got, want)
+		}
+	}
+}
