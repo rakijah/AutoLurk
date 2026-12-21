@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format is based on 
 
 - Updated dependencies
 
+### Fixed
+
+- The Settings page no longer reloads the settings over and over
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
