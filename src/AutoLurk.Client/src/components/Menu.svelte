@@ -7,7 +7,18 @@
     onselect: () => void;
   }
 
-  let { label, icon, items }: { label: string; icon?: Snippet; items: MenuItem[] } = $props();
+  let {
+    label,
+    icon,
+    items,
+    align = 'start',
+  }: {
+    label: string;
+    icon?: Snippet;
+    items: MenuItem[];
+    /** Which edge of the trigger the menu lines up with. */
+    align?: 'start' | 'end';
+  } = $props();
 
   const id = $props.id();
   let trigger = $state<HTMLButtonElement>();
@@ -42,7 +53,8 @@
     const own = menu.getBoundingClientRect();
     const below = anchor.bottom + 4;
     const top = below + own.height > innerHeight && anchor.top - own.height - 4 > 0 ? anchor.top - own.height - 4 : below;
-    menu.style.left = `${Math.max(4, Math.min(anchor.left, innerWidth - own.width - 4))}px`;
+    const left = align === 'end' ? anchor.right - own.width : anchor.left;
+    menu.style.left = `${Math.max(4, Math.min(left, innerWidth - own.width - 4))}px`;
     menu.style.top = `${top}px`;
   }
 
@@ -106,7 +118,7 @@
 >
   {@render icon?.()}{label}<ChevronDown size={16} aria-hidden="true" />
 </button>
-<div bind:this={menu} id="{id}-menu" class="menu" popover="auto" ontoggle={toggled} onfocusout={focusout}>
+<div bind:this={menu} id="{id}-menu" class={['menu', { end: align === 'end' }]} popover="auto" ontoggle={toggled} onfocusout={focusout}>
   <div
     bind:this={group}
     class="items"
@@ -144,6 +156,10 @@
     border-radius: 4px;
     background: var(--surface);
     color: var(--text);
+  }
+
+  .menu.end {
+    position-area: block-end span-inline-start;
   }
 
   @supports not (position-area: block-end) {

@@ -163,7 +163,9 @@
 {/snippet}
 
 {#snippet unpin()}
-  <button onclick={() => run('DELETE', 'pin', 'Campaign unpinned')}><PinOff size={16} aria-hidden="true" />Unpin</button>
+  <button class="icon" aria-label="Unpin" title="Unpin" onclick={() => run('DELETE', 'pin', 'Campaign unpinned')}>
+    <PinOff size={16} aria-hidden="true" />
+  </button>
 {/snippet}
 
 {#snippet dropDetails()}
@@ -177,6 +179,22 @@
           <h3 class="wrap">{progress.rewards}</h3>
           <p class="muted wrap">{progress.game}, {progress.campaign}</p>
           <p class="small muted">Expires {formatDateTime(progress.endsAt)}</p>
+        </div>
+        <div class="row actions">
+          <Menu
+            label="Ignore…"
+            align="end"
+            items={[
+              { label: 'Ignore drop', onselect: () => run('PUT', `drops/${progress.dropId}/ignore`, 'Drop ignored') },
+              {
+                label: 'Ignore campaign',
+                onselect: () => run('PUT', `campaigns/${progress.campaignId}/ignore`, 'Campaign ignored'),
+              },
+            ]}
+          >
+            {#snippet icon()}<EyeOff size={16} aria-hidden="true" />{/snippet}
+          </Menu>
+          {#if status.pinned}{@render unpin()}{/if}
         </div>
       </div>
       <div class="meter">
@@ -192,21 +210,6 @@
           <span class="muted">{formatMinutes(progress.campaignRemainingMinutes)} left</span>
         </div>
         <progress value={progress.campaignProgress} aria-labelledby="campaign-progress"></progress>
-      </div>
-      <div class="row">
-        <Menu
-          label="Ignore…"
-          items={[
-            { label: 'Ignore drop', onselect: () => run('PUT', `drops/${progress.dropId}/ignore`, 'Drop ignored') },
-            {
-              label: 'Ignore campaign',
-              onselect: () => run('PUT', `campaigns/${progress.campaignId}/ignore`, 'Campaign ignored'),
-            },
-          ]}
-        >
-          {#snippet icon()}<EyeOff size={16} aria-hidden="true" />{/snippet}
-        </Menu>
-        {#if status.pinned}{@render unpin()}{/if}
       </div>
     </div>
   {/if}
@@ -255,63 +258,59 @@
           </div>
         {/if}
       {/if}
+      {#if index === 0 && channel?.reason === 'drop' && status.channels.length > 0}
+        <details class="others">
+          <summary>Other channels ({status.channels.length})</summary>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Channel</th>
+                <th scope="col" class="number">Viewers</th>
+                <th scope="col"><span class="visually-hidden">Action</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each status.channels as other (other.id)}
+                <tr>
+                  <td>
+                    <div class="item">
+                      <Avatar url={other.avatarUrl} size={24} />
+                      <div class="grow">
+                        <a href="https://www.twitch.tv/{other.login}" target="_blank" rel="noreferrer" class="wrap">
+                          {other.name}
+                        </a>
+                        <PointsBadges channel={other} />
+                        <div class="small muted wrap">{channelText(other)}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="number">{other.viewers === null ? '' : formatNumber(other.viewers)}</td>
+                  <td class="action">
+                    <button
+                      disabled={!other.online || status.paused}
+                      aria-label="Watch {other.name}"
+                      onclick={() => run('POST', `channels/${other.id}/watch`)}
+                    >
+                      <Eye size={16} aria-hidden="true" />Watch
+                    </button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </details>
+      {/if}
     </section>
   {/each}
-  <section class="panel">
-    <h2>Channels</h2>
-    {#if status.channels.length > 0}
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Channel</th>
-            <th scope="col" class="number">Viewers</th>
-            <th scope="col"><span class="visually-hidden">Action</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each status.channels as channel (channel.id)}
-            <tr>
-              <td>
-                <div class="item">
-                  <Avatar url={channel.avatarUrl} size={24} />
-                  <div class="grow">
-                    <a href="https://www.twitch.tv/{channel.login}" target="_blank" rel="noreferrer" class="wrap">
-                      {channel.name}
-                    </a>
-                    <PointsBadges {channel} />
-                    <div class="small muted wrap">{channelText(channel)}</div>
-                  </div>
-                </div>
-              </td>
-              <td class="number">{channel.viewers === null ? '' : formatNumber(channel.viewers)}</td>
-              <td class="action">
-                {#if channel.watching}
-                  <span class="good">Watching</span>
-                {:else}
-                  <button
-                    disabled={!channel.online || status.paused}
-                    aria-label="Watch {channel.name}"
-                    onclick={() => run('POST', `channels/${channel.id}/watch`)}
-                  >
-                    <Eye size={16} aria-hidden="true" />Watch
-                  </button>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {:else}
-      <p class="muted">No channels.</p>
-    {/if}
-  </section>
 
-  <section class="panel">
+  <section class="panel wide">
     <h2>Claimed drops</h2>
     {#if history && history.length > 0}
-      <ul class="list">
-        {#each showAll ? history : history.slice(0, SHORT_HISTORY) as drop (drop.id)}
-          <li class="item">
+      {const shown = $derived(showAll ? history : history.slice(0, SHORT_HISTORY))}
+      {const rows = $derived(Math.ceil(shown.length / 2))}
+      <ul class="list split" style:--rows={rows}>
+        {#each shown as drop, i (drop.id)}
+          <li class={['item', { 'column-start': i === rows }]}>
             {#if drop.imageUrl}
               <img src={drop.imageUrl} alt="" width="40" height="40" loading="lazy" />
             {/if}
@@ -398,6 +397,32 @@
     border-block-start: 1px solid var(--border);
   }
 
+  .actions {
+    flex: none;
+    align-self: flex-start;
+  }
+
+  .wide {
+    grid-column: 1 / -1;
+  }
+
+  /* Fills the left column first, so the entries still read top to bottom. */
+  @media (width >= 40rem) {
+    .split {
+      display: grid;
+      grid-auto-flow: column;
+      grid-template-rows: repeat(var(--rows), auto);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 2rem;
+    }
+
+    .split > li.column-start {
+      margin-block-start: 0;
+      padding-block-start: 0;
+      border-block-start: 0;
+    }
+  }
+
   .item {
     display: flex;
     align-items: center;
@@ -407,6 +432,17 @@
   img {
     object-fit: contain;
     flex: none;
+  }
+
+  .others {
+    margin-block-start: 0.25rem;
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--border);
+  }
+
+  summary {
+    inline-size: fit-content;
+    cursor: pointer;
   }
 
   .meter {
