@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -42,6 +43,9 @@ type Manager struct {
 func NewManager(dataDir string, log *slog.Logger) (*Manager, error) {
 	m := &Manager{dataDir: dataDir, cache: miner.NewCampaignCache(filepath.Join(dataDir, "cache")), log: log}
 	entries, err := store.LoadJSON(m.listPath(), func() []*accountEntry { return nil })
+	if unreadable(err) {
+		return nil, fmt.Errorf("loading the account list: %w", err)
+	}
 	if err != nil {
 		log.Error("Loading the account list failed", "error", err)
 	}

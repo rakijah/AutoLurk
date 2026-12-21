@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 )
 
+// ErrInvalid means a file isn't valid JSON and a copy of it was saved. After any other error the file must be kept.
+var ErrInvalid = errors.New("invalid file")
+
 // WriteJSON replaces the file atomically with v as indented JSON.
 func WriteJSON(path string, v any) error {
 	data, err := json.Marshal(v, jsontext.WithIndent("  "))
@@ -47,7 +50,7 @@ func WriteFile(path string, data []byte) error {
 }
 
 // LoadJSON reads the file, starting from def. A missing file returns def. A file that
-// isn't valid JSON is copied to path.bak and def is returned with the error.
+// isn't valid JSON is copied to path.bak and def is returned with ErrInvalid.
 func LoadJSON[T any](path string, def func() T) (T, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -61,7 +64,7 @@ func LoadJSON[T any](path string, def func() T) (T, error) {
 		if backupErr := os.WriteFile(path+".bak", data, 0o600); backupErr != nil {
 			return def(), fmt.Errorf("backing up %s: %w", path, backupErr)
 		}
-		return def(), fmt.Errorf("%s is invalid, a copy was saved as %s.bak: %w", filepath.Base(path), filepath.Base(path), err)
+		return def(), fmt.Errorf("%w: a copy of %s was saved as %s.bak: %w", ErrInvalid, filepath.Base(path), filepath.Base(path), err)
 	}
 	return v, nil
 }

@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -155,6 +157,26 @@ func TestCrossOriginRejected(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("status %d, want 403", rec.Code)
+	}
+}
+
+func TestUnreadableFilesStopTheStart(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "accounts.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(dir, log); err == nil {
+		t.Error("started without the account list")
+	}
+	for _, name := range []string{"settings.json", "history.json", "points.json", "notifications.json"} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := newAccount("a", dir, nil, func() string { return "" }, log); err == nil {
+			t.Errorf("started without %s", name)
+		}
 	}
 }
 

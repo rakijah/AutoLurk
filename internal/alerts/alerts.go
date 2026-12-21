@@ -80,13 +80,10 @@ type Alerts struct {
 	claims []Alert
 }
 
-// New loads the alert settings. label prefixes alert titles, to tell accounts apart.
-func New(path string, label func() string, log *slog.Logger) *Alerts {
+// New loads the alert settings, see store.LoadJSON for the error. label prefixes alert titles, to tell accounts apart.
+func New(path string, label func() string, log *slog.Logger) (*Alerts, error) {
 	d, err := store.LoadJSON(path, func() data { return data{} })
-	if err != nil {
-		log.Warn("Loading the notification settings failed", "error", err)
-	}
-	return &Alerts{path: path, label: label, http: &http.Client{Timeout: requestTimeout}, log: log, data: d}
+	return &Alerts{path: path, label: label, http: &http.Client{Timeout: requestTimeout}, log: log, data: d}, err
 }
 
 func (a *Alerts) Settings() Settings {
