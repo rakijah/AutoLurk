@@ -15,7 +15,6 @@ All notable changes to this project are documented here. The format is based on 
 ### Changed
 
 - `AUTOLURK_HOSTS` takes host names separated by commas
-
 - Updated dependencies
 
 ### Fixed
