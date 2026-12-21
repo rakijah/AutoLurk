@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on 
 ### Fixed
 
 - Channels opened outside AutoLurk while it has nothing to watch are no longer shown as watched forever
+- Turning on a channel's badge option while mining is stopped no longer crashes AutoLurk
+- Campaigns keep updating when an update is due while AutoLurk is busy with something else
+- Live updates from Twitch reconnect when mining is resumed right after pausing it
+- Drops no longer show negative minutes
+- No false "No connection to Twitch" alert when campaigns are updated less often than every 2 hours
+- AutoLurk no longer starts when a file with accounts, settings or history can't be read, instead of overwriting it
+- An account no longer freezes when the clock jumps forward
+- Channels of a campaign that went offline are no longer picked as live
+- An expired login no longer logs out a newer one after mining restarted
+- Refreshing while the login check fails no longer makes AutoLurk retry without a delay
 
 ## [2.0.0] - 2026-12-21
 
