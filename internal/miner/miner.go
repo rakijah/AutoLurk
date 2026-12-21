@@ -24,6 +24,7 @@ import (
 const (
 	watchInterval           = 20 * time.Second
 	rewardPollInterval      = 10 * time.Minute
+	uncountedLimit          = 10 * time.Minute // watching a reward Twitch doesn't count, before it's set aside
 	maxDelayStep            = 30 * time.Second
 	pointsRefreshInterval   = 2 * time.Minute
 	websocketConnectTimeout = 10 * time.Second
@@ -129,6 +130,8 @@ type Miner struct {
 	refreshRequested    bool
 	lastRewardPoll      time.Time
 	lastRewardPollChan  int64
+	uncountedSince      map[string]time.Time
+	setAside            map[string]time.Time
 	selected            *model.Channel
 	idleReason          string
 	badgeDropsProgress  map[string]bool
@@ -179,6 +182,8 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 		campaigns:          map[string]*model.Campaign{},
 		badgeDropsProgress: map[string]bool{},
 		badgeChecks:        map[int64]bool{},
+		uncountedSince:     map[string]time.Time{},
+		setAside:           map[string]time.Time{},
 		startedAt:          time.Now(),
 		reportedClaims:     map[string]bool{},
 		unknownBadges:      map[int64]bool{},

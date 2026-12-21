@@ -335,4 +335,8 @@ type RewardProgress struct {
 	Status                *string    `json:"status"`
 	NextEligibleAt        *string    `json:"nextEligibleAt"`
 	CurrentMinutesWatched twitch.Int `json:"currentMinutesWatched"`
+	// CurrentWindow starts with the first minute Twitch counts.
+	CurrentWindow *struct {
+		StartedAt string `json:"startedAt"`
+	} `json:"currentWindow"`
 }

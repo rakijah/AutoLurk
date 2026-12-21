@@ -11,6 +11,7 @@ import (
 
 	"github.com/rakijah/autolurk/internal/model"
 	"github.com/rakijah/autolurk/internal/settings"
+	"github.com/rakijah/autolurk/internal/twitch"
 )
 
 func live(ch *model.Channel, broadcast int64) {
@@ -287,5 +288,73 @@ func TestStreakReportedOncePerStream(t *testing.T) {
 	keep()
 	if kept != 2 {
 		t.Errorf("kept %d times after a new stream, want 2", kept)
+	}
+}
+
+func TestUncountedPick(t *testing.T) {
+	progress := func(status string, minutes int, window bool) *model.RewardProgress {
+		p := &model.RewardProgress{Status: &status, CurrentMinutesWatched: twitch.Int(minutes)}
+		if window {
+			p.CurrentWindow = &struct {
+				StartedAt string `json:"startedAt"`
+			}{StartedAt: "2026-12-21T18:34:05Z"}
+		}
+		return p
+	}
+	tests := []struct {
+		name string
+		auto bool
+		p    *model.RewardProgress
+		want bool
+	}{
+		{"not chosen", false, progress("IN_PROGRESS", 0, false), true},
+		{"counting", false, progress("IN_PROGRESS", 1, true), false},
+		{"progresses by itself", true, progress("IN_PROGRESS", 0, false), false},
+		{"claimed", false, progress("CLAIMED", 20, true), false},
+		{"no progress", false, nil, false},
+	}
+	for _, tt := range tests {
+		if got := uncountedPick(tt.auto, tt.p); got != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestUncountedRewardSetAside(t *testing.T) {
+	m := newTestMiner(t)
+	d := &model.Drop{ID: "g1", Name: "Prinplup", Campaign: &model.Campaign{Name: "Holiday"}}
+	apply := func(uncounted, watched bool) {
+		d.RewardStatus = model.RewardInProgress
+		m.checkUncounted(d, uncounted, watched)
+	}
+
+	apply(true, false)
+	if _, ok := m.uncountedSince[d.ID]; ok {
+		t.Fatal("counted the time while the reward wasn't watched")
+	}
+	apply(true, true)
+	if d.RewardStatus != model.RewardInProgress {
+		t.Fatal("set aside at once")
+	}
+	m.uncountedSince[d.ID] = time.Now().Add(-uncountedLimit)
+	apply(true, true)
+	if d.RewardStatus != model.RewardLocked {
+		t.Fatalf("status = %v after the limit, want locked", d.RewardStatus)
+	}
+	// It stays aside on later updates, until Twitch counts it.
+	apply(true, false)
+	if d.RewardStatus != model.RewardLocked {
+		t.Error("no longer set aside on the next update")
+	}
+	apply(false, true)
+	if d.RewardStatus != model.RewardInProgress || len(m.setAside) != 0 {
+		t.Error("still set aside once Twitch counts it")
+	}
+
+	// After the campaign update interval it's tried again.
+	m.setAside[d.ID] = time.Now().Add(-time.Second)
+	apply(true, true)
+	if d.RewardStatus != model.RewardInProgress {
+		t.Error("still set aside after it expired")
 	}
 }

@@ -362,11 +362,51 @@ func (m *Miner) pollRewardProgress(ctx context.Context, ch *model.Channel) (bool
 			watchedBefore = true
 		}
 	}
-	applied, err := m.applyChannelProgress(ctx, channelID)
+	applied, err := m.applyChannelProgress(ctx, channelID, ch)
 	if err != nil || !applied {
 		return false, err
 	}
 	return watchedBefore && !m.canWatch(ch), nil
+}
+
+// uncountedPick reports whether Twitch has the reward in progress without counting it, as with a reward the viewer
+// has to choose on Twitch first. Twitch only starts the progress window with the first minute it counts.
+func uncountedPick(auto bool, p *model.RewardProgress) bool {
+	return !auto && p != nil && p.Status != nil && *p.Status == "IN_PROGRESS" &&
+		p.CurrentWindow == nil && p.CurrentMinutesWatched == 0
+}
+
+// checkUncounted sets a reward aside until the next campaign update once Twitch hasn't counted it for a while.
+func (m *Miner) checkUncounted(d *model.Drop, uncounted, watched bool) {
+	now := time.Now()
+	if !uncounted {
+		delete(m.uncountedSince, d.ID)
+		delete(m.setAside, d.ID)
+		return
+	}
+	if until, ok := m.setAside[d.ID]; ok {
+		if now.Before(until) {
+			d.RewardStatus = model.RewardLocked
+			return
+		}
+		delete(m.setAside, d.ID)
+	}
+	if d.RewardStatus != model.RewardInProgress || !watched {
+		delete(m.uncountedSince, d.ID)
+		return
+	}
+	since, ok := m.uncountedSince[d.ID]
+	if !ok {
+		m.uncountedSince[d.ID] = now
+		return
+	}
+	if now.Sub(since) < uncountedLimit {
+		return
+	}
+	delete(m.uncountedSince, d.ID)
+	m.setAside[d.ID] = now.Add(m.Settings.CampaignUpdateInterval())
+	d.RewardStatus = model.RewardLocked
+	m.printf("Twitch isn't counting %s (%s), choose it on a Twitch channel first", d.RewardsText(), d.Campaign.Name)
 }
 
 func (m *Miner) pollBadgeChannels(ctx context.Context) error {
@@ -377,7 +417,7 @@ func (m *Miner) pollBadgeChannels(ctx context.Context) error {
 		}
 	}
 	for _, id := range ids {
-		if _, err := m.applyChannelProgress(ctx, id); err != nil {
+		if _, err := m.applyChannelProgress(ctx, id, nil); err != nil {
 			return err
 		}
 	}
@@ -388,7 +428,10 @@ type channelProgressResponse struct {
 	Campaigns []struct {
 		ID           string `json:"id"`
 		RewardGroups []struct {
-			ID   string                `json:"id"`
+			ID               string `json:"id"`
+			ProgressCriteria *struct {
+				IsAutoProgressable *bool `json:"isAutoProgressable"`
+			} `json:"progressCriteria"`
 			Self *model.RewardProgress `json:"self"`
 		} `json:"rewardGroups"`
 	} `json:"channelDropCampaignsProgress"`
@@ -403,7 +446,8 @@ func (m *Miner) channelProgress(ctx context.Context, channelID int64) (channelPr
 	return r, nil
 }
 
-func (m *Miner) applyChannelProgress(ctx context.Context, channelID int64) (bool, error) {
+// applyChannelProgress applies the reward progress on the channel. watched is the channel being watched, if any.
+func (m *Miner) applyChannelProgress(ctx context.Context, channelID int64, watched *model.Channel) (bool, error) {
 	r, err := m.channelProgress(ctx, channelID)
 	if err != nil {
 		if isGQLError(err) {
@@ -425,6 +469,9 @@ func (m *Miner) applyChannelProgress(ctx context.Context, channelID int64) (bool
 			wasClaimed := d.IsClaimed
 			d.ApplyRewardProgress(group.Self)
 			if !c.IsChannelBadge {
+				auto := group.ProgressCriteria == nil || group.ProgressCriteria.IsAutoProgressable == nil ||
+					*group.ProgressCriteria.IsAutoProgressable
+				m.checkUncounted(d, uncountedPick(auto, group.Self), watched != nil && m.activeCampaign(watched) == c)
 				continue
 			}
 			if !d.IsClaimed {
