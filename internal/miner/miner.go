@@ -304,6 +304,10 @@ func (m *Miner) wait(ctx context.Context, e *event, timeout time.Duration) (bool
 func (m *Miner) gql(ctx context.Context, ops ...twitch.Op) ([]jsontext.Value, error) {
 	tw := m.tw
 	var out []jsontext.Value
+	// Without a run there is no client.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	err := m.unlocked(ctx, func() (err error) {
 		out, err = tw.GQL(ctx, ops...)
 		return err
@@ -325,6 +329,9 @@ func (m *Miner) gql1(ctx context.Context, op twitch.Op) (jsontext.Value, error) 
 func (m *Miner) anonGQL(ctx context.Context, ops ...twitch.Op) ([]jsontext.Value, error) {
 	tw := m.tw
 	var out []jsontext.Value
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	err := m.unlocked(ctx, func() (err error) {
 		out, err = anonChunks(ctx, tw, ops)
 		return err

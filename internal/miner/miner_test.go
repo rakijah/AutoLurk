@@ -410,3 +410,24 @@ func TestRewardClaimReportedOnce(t *testing.T) {
 		t.Errorf("claimed = %v", claimed)
 	}
 }
+
+func TestBadgeCheckAfterRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		ch := model.UserChannel(1, "one", "One")
+		live(ch, 100)
+		m.points.channels = []*PointsChannel{newPointsChannel(ch)}
+		m.Do(func() {
+			m.ctx = ctx
+			m.CheckLiveBadges([]int64{1})
+		})
+		synctest.Wait()
+		m.View(func() {
+			if len(m.badgeChecks) != 0 {
+				t.Error("the badge check is still pending")
+			}
+		})
+	})
+}
