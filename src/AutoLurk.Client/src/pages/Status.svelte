@@ -243,9 +243,9 @@
         {#if channel?.reason === 'drop'}
           {@render dropDetails()}
         {:else if status.login.loggedIn && !status.paused && listEmpty}
-          <p>The priority list is empty. <a href="#settings">Add games or change what to mine</a></p>
+          <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
         {:else if status.login.loggedIn && !status.paused && priorityOnly}
-          <p>No drop is being mined. Only games in the priority list are mined. <a href="#settings">Change what to mine</a></p>
+          <p>No drop is being mined. Only categories in the whitelist are mined. <a href="#settings">Change drop settings</a></p>
         {/if}
         {#if status.pinned && !(channel?.reason === 'drop' && progress)}
           <!-- Pinned, but nothing of it is being mined yet. -->

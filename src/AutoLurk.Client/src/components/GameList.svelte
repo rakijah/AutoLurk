@@ -11,8 +11,9 @@
     names,
     suggestions = [],
     ordered = false,
-    inputLabel = 'Game name',
-    emptyText = 'No games.',
+    inputLabel = 'Category name',
+    emptyText = 'No categories.',
+    embedded = false,
     normalize = (typed) => typed,
     label = (name) => name,
     notify = false,
@@ -28,6 +29,8 @@
     ordered?: boolean;
     inputLabel?: string;
     emptyText?: string;
+    /** Renders as a subsection of another panel. */
+    embedded?: boolean;
     /** Returns the name to add, or an error message for invalid input. */
     normalize?: (typed: string) => string | { error: string } | Promise<string | { error: string }>;
     label?: (name: string) => string;
@@ -83,8 +86,8 @@
   }
 </script>
 
-<section class="panel">
-  <h2>{title}</h2>
+<svelte:element this={embedded ? 'div' : 'section'} class={embedded ? 'list' : 'panel'}>
+  <svelte:element this={embedded ? 'h3' : 'h2'}>{title}</svelte:element>
   {@render hint?.()}
   {#if names.length > 0}
     <svelte:element this={ordered ? 'ol' : 'ul'} class="names" bind:this={reorder.list}>
@@ -154,9 +157,15 @@
       {#if busy}<Spinner label="Looking up" />{:else}<Plus size={16} aria-hidden="true" />{/if}
     </button>
   </form>
-</section>
+</svelte:element>
 
 <style>
+  .list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
   .names {
     padding: 0;
     list-style: none;
