@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Breaking
+
+- AutoLurk is rewritten in Go. Data from 1.x has to be migrated once, see the 2.0.0 release notes. The `compose.yaml` file changed, download it again
+
+### Added
+
+- Images for 32-bit ARM (ARMv6 and ARMv7)
+
 ### Changed
+
+- `AUTOLURK_HOSTS` takes host names separated by commas
 
 - Updated dependencies
 
