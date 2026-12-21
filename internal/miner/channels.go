@@ -588,12 +588,18 @@ func (m *Miner) bulkCheckOnline(ctx context.Context, channels []*model.Channel) 
 			}
 		}
 	}
+	m.applyStreams(channels, streams, availableDrops)
+	return nil
+}
+
+func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]model.StreamUser, availableDrops map[int64][]string) {
 	for _, ch := range channels {
-		if user, ok := streams[ch.ID]; ok && user.Stream != nil {
+		if user, ok := streams[ch.ID]; ok {
 			m.externalUpdate(ch, user, availableDrops[ch.ID])
+		} else {
+			ch.Stream = nil
 		}
 	}
-	return nil
 }
 
 func (m *Miner) singleChannelLoop(ctx context.Context) error {

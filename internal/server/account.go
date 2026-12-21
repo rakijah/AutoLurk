@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -28,8 +29,7 @@ const (
 	applyDelay        = time.Second
 	shutdownTimeout   = 8 * time.Second
 	statusMaxAge      = 10 * time.Second
-	// The inventory is refreshed hourly, so this means an hour of failed updates.
-	staleAfter = 2 * time.Hour
+	staleAfter        = 2 * time.Hour
 )
 
 type accountPaths struct{ dir string }
@@ -74,6 +74,9 @@ type Account struct {
 	onAvatar   func(string)
 }
 
+// unreadable reports whether a file couldn't be read, so saving would replace it without a backup.
+func unreadable(err error) bool { return err != nil && !errors.Is(err, store.ErrInvalid) }
+
 func newAccount(id, dir string, cache *miner.CampaignCache, label func() string, log *slog.Logger) (*Account, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -81,14 +84,24 @@ func newAccount(id, dir string, cache *miner.CampaignCache, label func() string,
 	paths := accountPaths{dir}
 	log = log.With("account", id)
 	s, err := settings.Load(paths.settings())
+	if unreadable(err) {
+		return nil, fmt.Errorf("loading the settings: %w", err)
+	}
 	if err != nil {
 		log.Warn("Loading the settings failed", "error", err)
+	}
+	notifications, err := alerts.New(paths.notifications(), label, log)
+	if unreadable(err) {
+		return nil, fmt.Errorf("loading the notification settings: %w", err)
+	}
+	if err != nil {
+		log.Warn("Loading the notification settings failed", "error", err)
 	}
 	a := &Account{
 		ID:            id,
 		paths:         paths,
 		miner:         miner.New(s, paths.session(), cache, log),
-		alerts:        alerts.New(paths.notifications(), label, log),
+		alerts:        notifications,
 		log:           log,
 		logFile:       &logFile{path: paths.log(), max: maxLogEntries},
 		runningSince:  time.Now(),
@@ -97,10 +110,14 @@ func newAccount(id, dir string, cache *miner.CampaignCache, label func() string,
 	if a.entries, err = a.logFile.load(); err != nil {
 		log.Warn("Loading the log failed", "error", err)
 	}
-	if a.history, err = store.LoadJSON(paths.history(), func() []claimedDrop { return nil }); err != nil {
+	if a.history, err = store.LoadJSON(paths.history(), func() []claimedDrop { return nil }); unreadable(err) {
+		return nil, fmt.Errorf("loading the history: %w", err)
+	} else if err != nil {
 		log.Warn("Loading the history failed", "error", err)
 	}
-	if a.earned, err = store.LoadJSON(paths.points(), func() []*earnedPoints { return nil }); err != nil {
+	if a.earned, err = store.LoadJSON(paths.points(), func() []*earnedPoints { return nil }); unreadable(err) {
+		return nil, fmt.Errorf("loading the earned points: %w", err)
+	} else if err != nil {
 		log.Warn("Loading the earned points failed", "error", err)
 	}
 	a.miner.SetHooks(miner.Hooks{
@@ -256,6 +273,9 @@ func (a *Account) alertConditions() []alerts.Condition {
 	return out
 }
 
+// maxUpdateAge allows for an hour of failed updates after the next one is due.
+func maxUpdateAge(interval time.Duration) time.Duration { return max(staleAfter, interval+time.Hour) }
+
 func (a *Account) isStale() bool {
 	m := a.miner
 	login := m.Login.State()
@@ -264,7 +284,7 @@ func (a *Account) isStale() bool {
 	}
 	updated := m.LastUpdated()
 	return time.Since(a.runningSince) > staleAfter && time.Since(a.loggedInSince) > staleAfter &&
-		(updated.IsZero() || time.Since(updated) > staleAfter)
+		(updated.IsZero() || time.Since(updated) > maxUpdateAge(m.Settings.CampaignUpdateInterval()))
 }
 
 func (a *Account) addLog(message string) {

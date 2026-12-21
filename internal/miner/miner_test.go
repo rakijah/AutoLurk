@@ -2,12 +2,14 @@ package miner
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
@@ -359,35 +361,37 @@ func TestUncountedRewardSetAside(t *testing.T) {
 }
 
 func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
-	m := newTestMiner(t)
-	m.outside.addPoints(OutsideWatch{ChannelID: 1, Name: "Outside"})
-	p := m.outside.points[1]
-	p.seen = time.Now().Add(-outsidePointsTimeout)
-	m.outside.points[1] = p
-
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	m.lock()
-	go func() {
-		defer m.mu.Unlock()
-		done <- m.watchLoop(ctx)
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var watched bool
-		m.View(func() { watched = m.outside.pointsCount() > 0 })
-		if !watched {
-			break
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			m.lock()
+			defer m.mu.Unlock()
+			done <- m.watchLoop(ctx)
+		}()
+		// The channels are opened while the loop already waits for something to watch.
+		synctest.Wait()
+		m.Do(func() { m.outside.addPoints(OutsideWatch{ChannelID: 1, Name: "First"}) })
+		time.Sleep(outsidePointsTimeout / 2)
+		m.Do(func() { m.outside.addPoints(OutsideWatch{ChannelID: 2, Name: "Second"}) })
+		time.Sleep(outsidePointsTimeout/2 + watchInterval)
+		m.View(func() {
+			if m.outside.isWatched(1) || !m.outside.isWatched(2) {
+				t.Errorf("watched outside: %v, want only the second channel", m.outside.current())
+			}
+		})
+		time.Sleep(outsidePointsTimeout / 2)
+		m.View(func() {
+			if m.outside.pointsCount() > 0 {
+				t.Errorf("still watched outside: %v", m.outside.current())
+			}
+		})
+		cancel()
+		if err := <-done; err == nil {
+			t.Error("the watch loop didn't stop")
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the outside channel didn't expire while nothing was watched")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	cancel()
-	if err := <-done; err == nil {
-		t.Error("the watch loop didn't stop")
-	}
+	})
 }
 
 func TestRewardClaimReportedOnce(t *testing.T) {
@@ -405,5 +409,94 @@ func TestRewardClaimReportedOnce(t *testing.T) {
 	m.noteRewardClaim(seen)
 	if !slices.Equal(claimed, []string{"seen"}) {
 		t.Errorf("claimed = %v", claimed)
+	}
+}
+
+func TestBadgeCheckAfterRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		ch := model.UserChannel(1, "one", "One")
+		live(ch, 100)
+		m.points.channels = []*PointsChannel{newPointsChannel(ch)}
+		m.Do(func() {
+			m.ctx = ctx
+			m.CheckLiveBadges([]int64{1})
+		})
+		synctest.Wait()
+		m.View(func() {
+			if len(m.badgeChecks) != 0 {
+				t.Error("the badge check is still pending")
+			}
+		})
+	})
+}
+
+func TestRequestedStepIsKept(t *testing.T) {
+	tests := []struct {
+		name      string
+		requested []State
+		next      State
+		want      State
+	}{
+		{"none", nil, ChannelSwitch, ChannelSwitch},
+		{"during another step", []State{InventoryFetch}, ChannelSwitch, InventoryFetch},
+		{"before a lower request", []State{InventoryFetch, ChannelSwitch}, ChannelSwitch, InventoryFetch},
+		{"covered by the next step", []State{ChannelSwitch}, GamesUpdate, GamesUpdate},
+	}
+	for _, tt := range tests {
+		m := newTestMiner(t)
+		for _, s := range tt.requested {
+			m.changeState(s)
+		}
+		m.next(tt.next)
+		m.applyRequests()
+		if m.state != tt.want {
+			t.Errorf("%s: state = %v, want %v", tt.name, m.state, tt.want)
+		}
+		m.next(Idle)
+		m.applyRequests()
+		if m.state != Idle {
+			t.Errorf("%s: the request was applied twice", tt.name)
+		}
+	}
+}
+
+func TestRefreshSkipsOneLoginRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		m.lock()
+		defer m.mu.Unlock()
+		started := time.Now()
+		attempts := 0
+		err := m.logIn(t.Context(), func(context.Context) error {
+			attempts++
+			if attempts == 1 {
+				m.Do(m.RefreshInventory)
+			}
+			if attempts < 4 {
+				return errors.New("no connection")
+			}
+			return nil
+		})
+		// The second and third retry wait about 3 and 9 seconds.
+		if waited := time.Since(started); err != nil || waited < 10*time.Second {
+			t.Errorf("waited %v in %d attempts, %v", waited, attempts, err)
+		}
+	})
+}
+
+func TestApplyStreamsMarksOffline(t *testing.T) {
+	m := newTestMiner(t)
+	ended, unknown, on := model.UserChannel(1, "a", ""), model.UserChannel(2, "b", ""), model.UserChannel(3, "c", "")
+	live(ended, 1)
+	live(unknown, 2)
+	m.applyStreams([]*model.Channel{ended, unknown, on}, map[int64]model.StreamUser{
+		1: {ID: 1},
+		3: {ID: 3, Stream: &model.StreamData{ID: 5}},
+	}, nil)
+	if ended.Online() || unknown.Online() || !on.Online() {
+		t.Errorf("online = %v, %v, %v, want only the last", ended.Online(), unknown.Online(), on.Online())
 	}
 }

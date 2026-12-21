@@ -241,3 +241,18 @@ func TestApplyRepeatedRewardProgress(t *testing.T) {
 		t.Errorf("claimed: %+v", d)
 	}
 }
+
+func TestMinutesStayInRange(t *testing.T) {
+	c := &Campaign{}
+	watched := &Drop{Campaign: c, RequiredMinutes: 60, RealCurrentMinutes: 50}
+	other := &Drop{Campaign: c, RequiredMinutes: 30, RealCurrentMinutes: 10}
+	c.Drops = []*Drop{watched, other}
+	watched.UpdateMinutes(20)
+	if watched.RealCurrentMinutes != 20 || other.RealCurrentMinutes != 0 {
+		t.Errorf("minutes = %d, %d, want 20, 0", watched.RealCurrentMinutes, other.RealCurrentMinutes)
+	}
+	watched.UpdateMinutes(60)
+	if watched.RealCurrentMinutes != 60 || other.RealCurrentMinutes != 30 {
+		t.Errorf("minutes = %d, %d, want 60, 30", watched.RealCurrentMinutes, other.RealCurrentMinutes)
+	}
+}

@@ -103,8 +103,9 @@ func NewClient(info ClientInfo, login *Login, session *SessionStore, print func(
 // UserAgent is the user agent of authenticated requests.
 func (c *Client) UserAgent() string { return c.userAgent }
 
-// Close releases idle connections.
+// Close ends the login timer and releases idle connections.
 func (c *Client) Close() {
+	c.Auth.close()
 	c.http.CloseIdleConnections()
 	c.anon.CloseIdleConnections()
 }

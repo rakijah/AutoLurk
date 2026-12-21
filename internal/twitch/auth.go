@@ -57,6 +57,7 @@ type Auth struct {
 	expiresAt     time.Time
 	stopTimer     context.CancelFunc
 	expiredReason string
+	closed        bool
 
 	// OnExpired is called after the login expired.
 	OnExpired func()
@@ -154,7 +155,7 @@ func (a *Auth) applyHeaders(req *http.Request, gql bool) {
 // Expire forgets the access token, so that the next request asks for a new login.
 func (a *Auth) Expire(reason string) {
 	a.mu.Lock()
-	if !a.isLoggedIn() {
+	if a.closed || !a.isLoggedIn() {
 		a.mu.Unlock()
 		return
 	}
@@ -173,11 +174,23 @@ func (a *Auth) Expire(reason string) {
 	}
 }
 
-func (a *Auth) invalidateLocked() {
+// close keeps this Auth from changing the login, which the next run may have renewed.
+func (a *Auth) close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.closed = true
+	a.stopTimerLocked()
+}
+
+func (a *Auth) stopTimerLocked() {
 	if a.stopTimer != nil {
 		a.stopTimer()
 		a.stopTimer = nil
 	}
+}
+
+func (a *Auth) invalidateLocked() {
+	a.stopTimerLocked()
 	a.accessToken = ""
 	a.userID = 0
 	a.expiresAt = time.Time{}
@@ -320,7 +333,7 @@ func (a *Auth) validate(ctx context.Context) error {
 	a.login.update("Logged in", int64(validated.UserID), validated.Login, expiresAt)
 	a.mu.Lock()
 	close(a.loggedIn)
-	if !expiresAt.IsZero() {
+	if !expiresAt.IsZero() && !a.closed {
 		a.startExpiryTimer(expiresAt)
 	}
 	a.mu.Unlock()

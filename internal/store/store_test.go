@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,5 +61,21 @@ func TestInvalidIsBackedUp(t *testing.T) {
 	}
 	if data, err := os.ReadFile(path + ".bak"); err != nil || string(data) != `{"name": ` {
 		t.Errorf("backup = %q, %v", data, err)
+	}
+}
+
+func TestOnlyInvalidFilesMayBeReplaced(t *testing.T) {
+	dir := t.TempDir()
+	def := func() sample { return sample{} }
+	broken := filepath.Join(dir, "broken.json")
+	if err := os.WriteFile(broken, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadJSON(broken, def); !errors.Is(err, ErrInvalid) {
+		t.Errorf("invalid file: %v", err)
+	}
+	// A directory can't be read as a file.
+	if _, err := LoadJSON(dir, def); err == nil || errors.Is(err, ErrInvalid) {
+		t.Errorf("unreadable file: %v", err)
 	}
 }

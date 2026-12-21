@@ -109,6 +109,16 @@ func (p *Pool) Start(ctx context.Context) error {
 	return nil
 }
 
+// Disconnect disconnects all websockets without waiting. Start connects them again.
+func (p *Pool) Disconnect() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.running = false
+	for _, s := range p.sockets {
+		s.cancelLocked()
+	}
+}
+
 // Stop disconnects all websockets. With clear, their topics are dropped too.
 func (p *Pool) Stop(clear bool) {
 	p.mu.Lock()
@@ -295,42 +305,49 @@ func (s *socket) signal() {
 }
 
 func (s *socket) startLocked() {
-	if s.done != nil {
-		select {
-		case <-s.done:
-		default:
-			return
-		}
+	if s.cancel != nil {
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.cancel = cancel
-	s.done = make(chan struct{})
-	go s.run(ctx, s.done)
+	previous, done := s.done, make(chan struct{})
+	s.cancel, s.done = cancel, done
+	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		s.run(ctx)
+		s.pool.mu.Lock()
+		if s.done == done {
+			s.status = "Disconnected"
+		}
+		s.pool.mu.Unlock()
+	}()
 }
 
-func (s *socket) stop() {
-	s.pool.mu.Lock()
-	cancel, done := s.cancel, s.done
-	if cancel == nil {
-		s.pool.mu.Unlock()
+func (s *socket) cancelLocked() {
+	if s.cancel == nil {
 		return
 	}
 	if s.isUp {
 		s.status = "Disconnecting..."
 	}
+	s.cancel()
+	s.cancel = nil
+}
+
+func (s *socket) stop() {
+	s.pool.mu.Lock()
+	s.cancelLocked()
+	done := s.done
 	s.pool.mu.Unlock()
-	cancel()
+	if done == nil {
+		return
+	}
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 	}
-	s.pool.mu.Lock()
-	if s.done == done {
-		s.cancel = nil
-		s.done = nil
-	}
-	s.status = "Disconnected"
-	s.pool.mu.Unlock()
 }
 
 func (s *socket) setStatus(status string) {
@@ -348,8 +365,7 @@ func waitLoggedIn(ctx context.Context, auth Auth) error {
 	}
 }
 
-func (s *socket) run(ctx context.Context, done chan struct{}) {
-	defer close(done)
+func (s *socket) run(ctx context.Context) {
 	s.setStatus("Initializing...")
 	if waitLoggedIn(ctx, s.pool.auth) != nil {
 		return
