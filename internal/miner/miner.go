@@ -442,7 +442,7 @@ func (m *Miner) Pause() {
 	m.Print("Mining paused")
 	m.stopWatching()
 	if pool := m.pool; pool != nil {
-		go pool.Stop(false)
+		pool.Disconnect()
 	}
 	if m.state != Restart && m.state != Exit {
 		m.changeState(Idle)
