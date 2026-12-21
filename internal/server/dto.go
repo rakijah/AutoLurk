@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json/v2"
 	"net/url"
 	"slices"
 	"strconv"
@@ -212,7 +213,7 @@ type pointsChannelOptionsDTO struct {
 func (o *pointsChannelOptionsDTO) UnmarshalJSON(data []byte) error {
 	type plain pointsChannelOptionsDTO
 	v := plain{Points: true, Streak: true, Badge: true}
-	if err := jsonUnmarshal(data, &v); err != nil {
+	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
 	*o = pointsChannelOptionsDTO(v)

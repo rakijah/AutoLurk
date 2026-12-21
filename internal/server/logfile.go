@@ -78,5 +78,3 @@ func (f *logFile) append(entry logEntry, kept []logEntry) error {
 	}
 	return err
 }
-
-func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }
