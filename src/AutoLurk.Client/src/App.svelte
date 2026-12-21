@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Menu, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
-  import Avatar from './components/Avatar.svelte';
+  import AccountSelect from './components/AccountSelect.svelte';
   import Toasts from './components/Toasts.svelte';
   import { accounts } from './lib/accounts.svelte';
   import { errorText } from './lib/api';
@@ -24,7 +24,6 @@
   };
   type Page = keyof typeof pages;
   const linked = Object.entries(pages).filter(([name]) => name !== 'accounts');
-  const MANAGE_ACCOUNTS = '+manage';
 
   /** The hash is "#account/page", or "#page" for the selected account. */
   const parseHash = () => {
@@ -80,14 +79,6 @@
     if (location.hash !== wanted) history.replaceState(null, '', wanted);
   }
 
-  function selectAccount(select: HTMLSelectElement) {
-    if (select.value !== MANAGE_ACCOUNTS) {
-      location.hash = `#${select.value}/${page}`;
-      return;
-    }
-    select.value = accounts.current;
-    location.hash = `#${accounts.current}/accounts`;
-  }
 </script>
 
 <svelte:window onhashchange={() => accounts.list.length > 0 && navigate()} />
@@ -107,13 +98,12 @@
   </button>
   <span class="name"><img src="/icon.svg" alt="" width="20" height="20" />AutoLurk</span>
   {#if accounts.list.length > 0}
-    <select class="account" aria-label="Account" value={accounts.current} onchange={(e) => selectAccount(e.currentTarget)}>
-      <button><selectedcontent></selectedcontent></button>
-      {#each accounts.list as account (account.id)}
-        <option value={account.id}><Avatar url={account.avatarUrl} size={20} /><span>{accounts.label(account)}</span></option>
-      {/each}
-      <option value={MANAGE_ACCOUNTS}>Manage accounts…</option>
-    </select>
+    <div class="account">
+      <AccountSelect
+        onselect={(id) => (location.hash = `#${id}/${page}`)}
+        onmanage={() => (location.hash = `#${accounts.current}/accounts`)}
+      />
+    </div>
   {/if}
   <nav class="inline" aria-label="Pages">
     {@render links()}
@@ -174,72 +164,9 @@
     font-weight: 600;
   }
 
-  header select {
-    inline-size: auto;
-    max-inline-size: 16rem;
-  }
-
-  /* Customizable select: options with avatars. Without support it stays a plain text select. */
-  .account,
-  .account::picker(select) {
-    appearance: base-select;
-  }
-
-  .account::picker(select) {
-    padding: 0.25rem;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .account button,
-  .account option {
+  .account {
     display: flex;
-    align-items: center;
-    gap: 0.5rem;
     min-inline-size: 0;
-  }
-
-  .account button {
-    flex: 1;
-    justify-content: flex-start;
-    min-block-size: 0;
-    padding: 0;
-    border: none;
-    background: none;
-  }
-
-  .account option {
-    padding: 0.375rem 0.5rem;
-    border-radius: 4px;
-  }
-
-  .account option::checkmark {
-    display: none;
-  }
-
-  .account option:checked {
-    background: color-mix(in srgb, var(--accent) 15%, var(--surface));
-    font-weight: 600;
-  }
-
-  .account option:hover,
-  .account option:focus-visible {
-    background: var(--bg);
-  }
-
-  .account :global(selectedcontent) {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-inline-size: 0;
-  }
-
-  .account :global(selectedcontent > span:last-child) {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .inline {
@@ -284,8 +211,7 @@
       display: inline-flex;
     }
 
-    header select {
-      min-inline-size: 0;
+    .account {
       margin-inline-start: auto;
     }
 
