@@ -9,7 +9,7 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 ## Features
 
 - A web interface, compatible with desktop and mobile
-- Uses ~60MB of memory
+- Uses <20MB of memory
 - Earn channel points (including bonus chests and raids), watch streaks and drops automatically
 - Farm on multiple Twitch accounts at once, each with its own separate settings
 - Receive notifications via [ntfy](https://ntfy.sh)
