@@ -24,15 +24,6 @@ export interface Progress {
   endsAt: string;
 }
 
-export interface Attention {
-  kind: 'claimReward' | 'linkAccount';
-  dropId: string;
-  rewards: string;
-  campaign: string;
-  game: string;
-  url: string;
-}
-
 export interface Channel {
   id: string;
   name: string;
@@ -78,7 +69,6 @@ export interface Status {
   };
   progress: Progress | null;
   pinned: { id: string; name: string; game: string } | null;
-  attention: Attention[];
   channels: Channel[];
   watching: Channel[];
   pointsChannels: Channel[];

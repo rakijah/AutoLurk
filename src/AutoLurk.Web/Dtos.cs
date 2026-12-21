@@ -12,7 +12,6 @@ public sealed record StatusDto(
     LoginDto Login,
     ProgressDto? Progress,
     PinDto? Pinned,
-    IReadOnlyList<AttentionDto> Attention,
     IReadOnlyList<ChannelDto> Channels,
     IReadOnlyList<ChannelDto> Watching,
     IReadOnlyList<ChannelDto> PointsChannels,
