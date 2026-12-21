@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
@@ -359,35 +360,37 @@ func TestUncountedRewardSetAside(t *testing.T) {
 }
 
 func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
-	m := newTestMiner(t)
-	m.outside.addPoints(OutsideWatch{ChannelID: 1, Name: "Outside"})
-	p := m.outside.points[1]
-	p.seen = time.Now().Add(-outsidePointsTimeout)
-	m.outside.points[1] = p
-
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	m.lock()
-	go func() {
-		defer m.mu.Unlock()
-		done <- m.watchLoop(ctx)
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var watched bool
-		m.View(func() { watched = m.outside.pointsCount() > 0 })
-		if !watched {
-			break
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			m.lock()
+			defer m.mu.Unlock()
+			done <- m.watchLoop(ctx)
+		}()
+		// The channels are opened while the loop already waits for something to watch.
+		synctest.Wait()
+		m.Do(func() { m.outside.addPoints(OutsideWatch{ChannelID: 1, Name: "First"}) })
+		time.Sleep(outsidePointsTimeout / 2)
+		m.Do(func() { m.outside.addPoints(OutsideWatch{ChannelID: 2, Name: "Second"}) })
+		time.Sleep(outsidePointsTimeout/2 + watchInterval)
+		m.View(func() {
+			if m.outside.isWatched(1) || !m.outside.isWatched(2) {
+				t.Errorf("watched outside: %v, want only the second channel", m.outside.current())
+			}
+		})
+		time.Sleep(outsidePointsTimeout / 2)
+		m.View(func() {
+			if m.outside.pointsCount() > 0 {
+				t.Errorf("still watched outside: %v", m.outside.current())
+			}
+		})
+		cancel()
+		if err := <-done; err == nil {
+			t.Error("the watch loop didn't stop")
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the outside channel didn't expire while nothing was watched")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	cancel()
-	if err := <-done; err == nil {
-		t.Error("the watch loop didn't stop")
-	}
+	})
 }
 
 func TestRewardClaimReportedOnce(t *testing.T) {

@@ -413,11 +413,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			if m.expireOutside() {
 				m.requestSwitch()
 			}
-			var timeout time.Duration
-			if m.outside.pointsCount() > 0 {
-				timeout = watchInterval
-			}
-			if _, err := m.wait(ctx, &m.watchingSet, timeout); err != nil {
+			if _, err := m.wait(ctx, &m.watchingSet, watchInterval); err != nil {
 				return err
 			}
 			continue

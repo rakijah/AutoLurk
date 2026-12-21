@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Fixed
+
+- Channels opened outside AutoLurk while it has nothing to watch are no longer shown as watched forever
+
 ## [2.0.0] - 2026-12-21
 
 ### Breaking
