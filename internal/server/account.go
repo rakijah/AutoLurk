@@ -376,9 +376,11 @@ func (a *Account) summary() accountDTO {
 		if username == "" {
 			username = a.username
 		}
+		s := a.getStatus()
 		dto = accountDTO{
-			ID: a.ID, Username: optString(username), LoggedIn: login.LoggedIn(), State: a.getStatus().State,
-			AvatarURL: optString(a.avatarURL),
+			ID: a.ID, Username: optString(username), LoggedIn: login.LoggedIn(), State: s.State, Status: s.Status,
+			Paused: s.Paused, AvatarURL: optString(a.avatarURL), Watching: s.Watching, Outside: s.Outside,
+			DropPausedOutside: s.DropPausedOutside, Progress: s.Progress,
 		}
 	})
 	return dto
