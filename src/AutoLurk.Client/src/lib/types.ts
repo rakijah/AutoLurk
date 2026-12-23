@@ -212,7 +212,7 @@ export interface EarnedPoints {
 
 export interface BadgeChannel {
   id: number;
-  state: 'notChecked' | 'notFound' | 'noBadge' | 'offline' | 'upcoming' | 'active' | 'earned';
+  state: 'notChecked' | 'notFound' | 'noBadge' | 'subOnly' | 'offline' | 'upcoming' | 'active' | 'earned';
   currentMinutes: number;
   requiredMinutes: number;
   startsAt: string | null;

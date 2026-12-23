@@ -514,6 +514,55 @@ func badgeCampaign(t *testing.T, id string) model.OwnedCampaign {
 	return c
 }
 
+func TestWatchBadgeBeforeSubBadge(t *testing.T) {
+	const sub = `{"id":"sub-group","progressCriteria":{"requirementType":"SUB","requirements":{"minutesWatched":null}},"rewards":[{"id":"s"}]}`
+	const watch = `{"id":"watch-group","progressCriteria":{"requirementType":"WATCH","requirements":{"minutesWatched":30}},"rewards":[{"id":"w"}]}`
+	campaign := func(id, groups string) string {
+		return `{"id":"` + id + `","brandName":"CREATOR_LED_BADGE_CAMPAIGN","status":"ACTIVE",
+			"startAt":"2026-01-01T00:00:00Z","endAt":"2999-01-01T00:00:00Z","rewardGroups":[` + groups + `]}`
+	}
+	tests := []struct {
+		name, campaigns string
+		watch           bool
+	}{
+		{"sub first", campaign("sub", sub) + "," + campaign("watch", watch), true},
+		{"watch first", campaign("watch", watch) + "," + campaign("sub", sub), true},
+		{"one campaign", campaign("watch", sub+","+watch), true},
+		{"sub only", campaign("sub", sub), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMiner(t)
+			user := model.UserData{ID: 5, Login: "five"}
+			var owned ownedCampaignsResponse
+			data := `{"channelOwnedDropCampaigns":[{"channel":{"id":"5"},"campaigns":[` + tt.campaigns + `]}]}`
+			if err := json.Unmarshal([]byte(data), &owned); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.newBadges(user, owned.Owned[0].Campaigns); (len(got) == 1 && got[0].ID == "watch") != tt.watch || len(got) > 1 {
+				t.Errorf("new badges = %v", got)
+			}
+			badges, err := m.ownedBadges(owned, map[int64]model.UserData{5: user})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.watch {
+				if len(badges) != 1 || badges[0].ID != "watch" || len(badges[0].Drops) != 1 || badges[0].Drops[0].ID != "watch-group" {
+					t.Errorf("badges = %v, want only the watch badge", badges)
+				}
+			} else if len(badges) != 0 {
+				t.Errorf("badges = %v, want none", badges)
+			}
+			if _, ok := m.SubBadges()[5]; !ok {
+				t.Error("the badge for subscribers wasn't noted")
+			}
+			if m.Settings.HasSeenBadge("sub") || m.Settings.HasSeenBadge("watch") != tt.watch {
+				t.Errorf("seen badges = %v", m.Settings.SeenBadges)
+			}
+		})
+	}
+}
+
 func TestBadgeIsAddedOnce(t *testing.T) {
 	m := newTestMiner(t)
 	user := model.UserData{ID: 5, Login: "five", DisplayName: "Five"}

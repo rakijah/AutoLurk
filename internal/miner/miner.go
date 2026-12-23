@@ -142,6 +142,7 @@ type Miner struct {
 	reportedClaims      map[string]bool
 	unknownBadges       map[int64]bool
 	checkedBadges       map[int64]bool
+	subBadges           map[int64]time.Time
 	followed            []model.UserData
 	topicChannels       map[int64]bool
 	raidChannels        map[int64]bool
@@ -191,6 +192,7 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 		reportedClaims:   map[string]bool{},
 		unknownBadges:    map[int64]bool{},
 		checkedBadges:    map[int64]bool{},
+		subBadges:        map[int64]time.Time{},
 		topicChannels:    map[int64]bool{},
 		raidChannels:     map[int64]bool{},
 		stalled:          map[int64]time.Time{},
@@ -905,6 +907,9 @@ func (m *Miner) ChannelList() []*model.Channel        { return m.channelList }
 func (m *Miner) ProgressDrop() *model.Drop            { return m.progress.drop }
 func (m *Miner) UnknownBadgeChannels() map[int64]bool { return m.unknownBadges }
 func (m *Miner) CheckedBadgeChannels() map[int64]bool { return m.checkedBadges }
+
+// SubBadges returns the end of the active subscriber badges by channel.
+func (m *Miner) SubBadges() map[int64]time.Time { return m.subBadges }
 
 // Websockets describes the PubSub websockets.
 func (m *Miner) Websockets() []pubsub.Status {
