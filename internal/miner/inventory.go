@@ -687,56 +687,24 @@ func (m *Miner) seeBadge(badge model.CampaignData, channelID int64) bool {
 	return m.Settings.AddSeenBadge(settings.SeenBadge{CampaignID: badge.ID, ChannelID: channelID, EndsAt: endsAt})
 }
 
-type followedResponse struct {
-	User *struct {
-		Follows *struct {
-			Edges []struct {
-				Cursor string          `json:"cursor"`
-				Node   *model.UserData `json:"node"`
-			} `json:"edges"`
-			PageInfo struct {
-				HasNextPage bool `json:"hasNextPage"`
-			} `json:"pageInfo"`
-		} `json:"follows"`
-	} `json:"currentUser"`
-}
-
 // fetchFollowed updates the followed channels if their badges are wanted. The known ones are kept if it fails.
 func (m *Miner) fetchFollowed(ctx context.Context) error {
 	if !m.Settings.FollowedBadges {
 		m.followed = nil
 		return nil
 	}
+	tw := m.tw
 	var followed []model.UserData
-	cursor := ""
-	for {
-		op := twitch.FollowedChannels
-		if cursor != "" {
-			op = op.With(twitch.Vars{"after": cursor})
-		}
-		data, err := m.gql1(ctx, op)
-		if canceled(ctx) {
-			return ctx.Err()
-		}
-		r, _ := twitch.Decode[followedResponse](data)
-		if err == nil && (r.User == nil || r.User.Follows == nil) {
-			err = &twitch.GQLError{Message: "Empty response"}
-		}
-		if err != nil {
-			m.printf("Followed channels unavailable: %v", err)
-			return nil
-		}
-		next := ""
-		for _, e := range r.User.Follows.Edges {
-			if e.Node != nil {
-				followed = append(followed, *e.Node)
-			}
-			next = e.Cursor
-		}
-		if !r.User.Follows.PageInfo.HasNextPage || next == "" || next == cursor {
-			break
-		}
-		cursor = next
+	err := m.unlocked(ctx, func() (err error) {
+		followed, err = fetchFollows(ctx, tw)
+		return err
+	})
+	if canceled(ctx) {
+		return ctx.Err()
+	}
+	if err != nil {
+		m.printf("Followed channels unavailable: %v", err)
+		return nil
 	}
 	m.followed = followed
 	return nil

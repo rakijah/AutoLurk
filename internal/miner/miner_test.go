@@ -582,3 +582,32 @@ func TestEndedBadgeChannelsAreRemoved(t *testing.T) {
 		t.Errorf("seen badges = %v", m.Settings.SeenBadges)
 	}
 }
+
+func TestSideNavFollowed(t *testing.T) {
+	var d sideNavData
+	data := `{"sideNav":{"sections":{"edges":[
+		{"node":{"id":"provider-side-nav-recommended-streams-1","content":{"edges":[{"node":{"broadcaster":{"id":"9","login":"other"}}}]}}},
+		{"node":{"id":"provider-side-nav-followed-channels-1","content":{"edges":[
+			{"node":{"broadcaster":{"id":"1","login":"live"}}},{"node":null},{"node":{"id":"2","login":"offline"}}]}}}]}}}`
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
+		t.Fatal(err)
+	}
+	users, ok := d.followed()
+	if !ok || len(users) != 2 || users[0].Login != "live" || users[0].ID != 1 || users[1].Login != "offline" {
+		t.Errorf("followed = %v, %v", users, ok)
+	}
+	if _, ok := (sideNavData{}).followed(); ok {
+		t.Error("followed channels without a section")
+	}
+}
+
+func TestMergeUsers(t *testing.T) {
+	first := []model.UserData{{ID: 3}, {ID: 1}}
+	var got []int64
+	for _, u := range mergeUsers(first, []model.UserData{{ID: 1}, {ID: 2}, {ID: 3}}) {
+		got = append(got, int64(u.ID))
+	}
+	if !slices.Equal(got, []int64{3, 1, 2}) {
+		t.Errorf("got %v, want the first order and then the missing user", got)
+	}
+}

@@ -169,6 +169,12 @@ var (
 		"query FollowedChannels($after: Cursor) { currentUser { follows(first: 100, after: $after) { "+
 			"edges { cursor node { id login displayName profileImageURL(width: 70) } } pageInfo { hasNextPage } } } }")
 
+	SideNav = raw("SideNavChannels",
+		"query SideNavChannels($input: SideNavInput!) { sideNav(input: $input) { sections { edges { node { id content { edges { node { "+
+			"... on Stream { broadcaster { id login displayName profileImageURL(width: 70) } } "+
+			"... on User { id login displayName profileImageURL(width: 70) } } } } } } } } }").
+		With(Vars{"input": Vars{"followSortOrder": "RECS", "recommendationContext": Vars{"platform": "web"}}})
+
 	SearchCategories = raw("SearchCategories",
 		"query SearchCategories($query: String!) { searchCategories(query: $query, first: 10) { edges { node { id name displayName boxArtURL(width: 52, height: 72) } } } }")
 

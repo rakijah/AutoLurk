@@ -106,6 +106,141 @@ func lookUpUsers(ctx context.Context, tw *twitch.Client, keys []string, op twitc
 	return users, nil
 }
 
+type followsData struct {
+	User *struct {
+		Follows *struct {
+			Edges []struct {
+				Cursor string          `json:"cursor"`
+				Node   *model.UserData `json:"node"`
+			} `json:"edges"`
+			PageInfo struct {
+				HasNextPage bool `json:"hasNextPage"`
+			} `json:"pageInfo"`
+		} `json:"follows"`
+	} `json:"currentUser"`
+}
+
+type sideNavData struct {
+	SideNav *struct {
+		Sections struct {
+			Edges []struct {
+				Node struct {
+					ID      string `json:"id"`
+					Content struct {
+						Edges []struct {
+							Node *struct {
+								model.UserData
+								Broadcaster *model.UserData `json:"broadcaster"`
+							} `json:"node"`
+						} `json:"edges"`
+					} `json:"content"`
+				} `json:"node"`
+			} `json:"edges"`
+		} `json:"sections"`
+	} `json:"sideNav"`
+}
+
+const followedSection = "provider-side-nav-followed-channels-1"
+
+// followed returns the followed channels, live ones first. It returns false if the section is missing.
+func (d sideNavData) followed() ([]model.UserData, bool) {
+	if d.SideNav == nil {
+		return nil, false
+	}
+	for _, section := range d.SideNav.Sections.Edges {
+		if section.Node.ID != followedSection {
+			continue
+		}
+		users := []model.UserData{}
+		for _, e := range section.Node.Content.Edges {
+			switch {
+			case e.Node == nil:
+			case e.Node.Broadcaster != nil:
+				users = append(users, *e.Node.Broadcaster)
+			case e.Node.Login != "":
+				users = append(users, e.Node.UserData)
+			}
+		}
+		return users, true
+	}
+	return nil, false
+}
+
+// mergeUsers returns the first users, then the second ones that aren't among them.
+func mergeUsers(first, second []model.UserData) []model.UserData {
+	out := make([]model.UserData, 0, max(len(first), len(second)))
+	seen := map[twitch.Int]bool{}
+	for _, u := range slices.Concat(first, second) {
+		if !seen[u.ID] {
+			seen[u.ID] = true
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// fetchFollows returns the channels the account follows. Twitch may refuse the pages after the first; the sidebar,
+// which has no pages, fills them in.
+func fetchFollows(ctx context.Context, tw *twitch.Client) ([]model.UserData, error) {
+	users, err := fetchFollowPages(ctx, tw)
+	if err == nil || ctx.Err() != nil {
+		return users, err
+	}
+	sideNav, navErr := fetchSideNavFollows(ctx, tw)
+	if navErr != nil && len(users) == 0 {
+		return nil, err
+	}
+	return mergeUsers(users, sideNav), nil
+}
+
+func fetchSideNavFollows(ctx context.Context, tw *twitch.Client) ([]model.UserData, error) {
+	responses, err := tw.GQL(ctx, twitch.SideNav)
+	if err != nil {
+		return nil, err
+	}
+	if len(responses) > 0 {
+		data, _ := twitch.Decode[sideNavData](responses[0])
+		if users, ok := data.followed(); ok {
+			return users, nil
+		}
+	}
+	return nil, &twitch.GQLError{Message: "No followed channels in the sidebar response"}
+}
+
+// fetchFollowPages returns the follow list. With an error, it returns the channels before it.
+func fetchFollowPages(ctx context.Context, tw *twitch.Client) ([]model.UserData, error) {
+	users := []model.UserData{}
+	cursor := ""
+	for {
+		op := twitch.FollowedChannels
+		if cursor != "" {
+			op = op.With(twitch.Vars{"after": cursor})
+		}
+		responses, err := tw.GQL(ctx, op)
+		if err != nil {
+			return users, err
+		}
+		var data followsData
+		if len(responses) > 0 {
+			data, _ = twitch.Decode[followsData](responses[0])
+		}
+		if data.User == nil || data.User.Follows == nil {
+			return users, &twitch.GQLError{Message: "Empty follow list response"}
+		}
+		next := ""
+		for _, e := range data.User.Follows.Edges {
+			if e.Node != nil {
+				users = append(users, *e.Node)
+			}
+			next = e.Cursor
+		}
+		if !data.User.Follows.PageInfo.HasNextPage || next == "" || next == cursor {
+			return users, nil
+		}
+		cursor = next
+	}
+}
+
 type searchCategoriesData struct {
 	Search *struct {
 		Edges []struct {
