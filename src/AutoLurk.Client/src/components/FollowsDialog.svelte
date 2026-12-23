@@ -34,7 +34,7 @@
     try {
       const follows = await get<ChannelEntry[]>('follows');
       if (load !== loads) return;
-      channels = follows.sort((a, b) => (a.name ?? a.login).localeCompare(b.name ?? b.login));
+      channels = follows;
     } catch (e) {
       if (load === loads) error = errorText(e);
     }

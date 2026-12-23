@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
@@ -48,13 +49,22 @@ func (m *Miner) LookUpLogins(ctx context.Context, logins []string) ([]model.User
 	return lookUpUsers(ctx, tw, logins, twitch.UsersByLogin, "logins")
 }
 
-// Follows returns the channels the account follows. Call it without the lock.
+// Follows returns the channels the account follows in Twitch's recommended order. Call it without the lock.
 func (m *Miner) Follows(ctx context.Context) ([]model.UserData, error) {
 	tw, err := m.client()
 	if err != nil {
 		return nil, err
 	}
-	return fetchFollows(ctx, tw)
+	var recommended, all []model.UserData
+	var recommendedErr, allErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { recommended, recommendedErr = fetchSideNavFollows(ctx, tw) })
+	wg.Go(func() { all, allErr = fetchFollowPages(ctx, tw) })
+	wg.Wait()
+	if recommendedErr != nil && allErr != nil && len(all) == 0 {
+		return nil, allErr
+	}
+	return mergeUsers(recommended, all), nil
 }
 
 func (m *Miner) lookUpUsers(ctx context.Context, ids []int64) ([]model.UserData, error) {
