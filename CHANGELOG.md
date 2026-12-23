@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- "Automatically earn badges for followed channels" adds followed channels to the channel badges while they have a watch badge
+
+### Changed
+
+- A channel removed from the channel badges is not added again for the same badge
+
 ### Fixed
+
+- Channel badges work with more than 50 channels in the list
 
 - Channels opened outside AutoLurk while it has nothing to watch are no longer shown as watched forever
 - Turning on a channel's badge option while mining is stopped no longer crashes AutoLurk

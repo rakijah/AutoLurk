@@ -164,6 +164,7 @@ export interface Settings {
   priority: string[];
   exclude: string[];
   badgeChannels: ChannelEntry[];
+  followedBadges: boolean;
   pointsChannels: PointsChannelOptions[];
   searchIntervalMinutes: number;
   campaignUpdateMinutes: number;

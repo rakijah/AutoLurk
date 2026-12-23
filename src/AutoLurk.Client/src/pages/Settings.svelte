@@ -173,7 +173,8 @@
     settings = next;
     saving = saving.then(async () => {
       try {
-        await send('PUT', 'settings', next);
+        // Without a change the server keeps its list, which may have channels the page doesn't know yet.
+        await send('PUT', 'settings', { ...next, badgeChannels: change.badgeChannels });
       } catch (e) {
         toastError(`Saving failed: ${errorText(e)}`);
       }
@@ -215,7 +216,7 @@
 
 </script>
 
-{#snippet option(key: 'mineBadges' | 'mineEmotes' | 'mineGameItems' | 'availableDropsCheck', label: string)}
+{#snippet option(key: 'mineBadges' | 'mineEmotes' | 'mineGameItems' | 'availableDropsCheck' | 'followedBadges', label: string)}
   <label class="check">
     <input type="checkbox" checked={settings?.[key]} onchange={(e) => update({ [key]: e.currentTarget.checked })} />
     {label}
@@ -334,6 +335,7 @@
           Badges that streamers set up for their own channel. A listed channel is watched first while it is live, and
           removed from the list once its watch badge is earned.
         </p>
+        {@render option('followedBadges', 'Automatically earn badges for followed channels')}
       {/snippet}
       {#snippet details(key)}
         {const info = $derived(badgeChannels.find((b) => String(b.id) === key))}
