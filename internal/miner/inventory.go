@@ -522,6 +522,9 @@ func (m *Miner) removeEarnedBadgeChannels() {
 	}
 }
 
+// Twitch rejects lookups of more channels.
+const maxOwnedChannels = 50
+
 type ownedCampaignsResponse struct {
 	Owned []struct {
 		Channel *struct {
@@ -532,12 +535,22 @@ type ownedCampaignsResponse struct {
 }
 
 func (m *Miner) fetchOwnedCampaigns(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
-	r, err := m.anonGQL1(ctx, twitch.ChannelOwnedCampaigns.With(twitch.Vars{"channelIDs": channelIDs}))
-	if err != nil {
-		return ownedCampaignsResponse{}, err
+	parts := chunks(channelIDs, maxOwnedChannels)
+	ops := make([]twitch.Op, len(parts))
+	for i, part := range parts {
+		ops[i] = twitch.ChannelOwnedCampaigns.With(twitch.Vars{"channelIDs": part})
 	}
-	data, _ := twitch.Data[ownedCampaignsResponse](r)
-	return data, nil
+	var out ownedCampaignsResponse
+	responses, err := m.anonGQL(ctx, ops...)
+	if err != nil {
+		return out, err
+	}
+	for _, r := range responses {
+		if data, ok := twitch.Data[ownedCampaignsResponse](r); ok {
+			out.Owned = append(out.Owned, data.Owned...)
+		}
+	}
+	return out, nil
 }
 
 // CheckLiveBadges checks the given live points channels for watch badges, see checkPointsBadge. Call it within Do.
