@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Added
 
 - "Automatically earn badges for followed channels" adds followed channels to the channel badges while they have a watch badge
+- "Import from follows" adds followed channels to the channel points
 
 ### Changed
 

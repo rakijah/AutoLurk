@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { ExternalLink, Send, Trash } from '@lucide/svelte';
+  import { ExternalLink, Send, Trash, UserPlus } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
+  import FollowsDialog from '../components/FollowsDialog.svelte';
   import GameList from '../components/GameList.svelte';
   import { errorText, get, send } from '../lib/api';
   import { searchCategories } from '../lib/categories';
@@ -42,6 +43,8 @@
   ];
   // Channels looked up while adding, until they are saved.
   const found = new Map<string, ChannelEntry>();
+
+  let followsDialog = $state<FollowsDialog>();
 
   let saving = Promise.resolve();
 
@@ -162,6 +165,11 @@
         badge: true,
       }
     );
+  }
+
+  function addPointsChannels(channels: ChannelEntry[]) {
+    for (const c of channels) found.set(channelKey(c), c);
+    update({ pointsChannels: [...settings!.pointsChannels, ...channels.map((c) => pointsOptions(channelKey(c)))] });
   }
 
   function badgeEntry(key: string): ChannelEntry {
@@ -450,6 +458,11 @@
     avatar={(key) => channel(key)?.avatarUrl}
     onchange={(keys) => update({ pointsChannels: keys.map(pointsOptions) })}
   >
+    {#snippet actions()}
+      <button onclick={() => followsDialog?.open()}>
+        <UserPlus size={16} aria-hidden="true" />Import from follows
+      </button>
+    {/snippet}
     {#snippet hint()}
       <p class="small muted">
         Live channels in this list are watched for channel points when no drop is being mined, two at a time, top of
@@ -468,6 +481,12 @@
       {@render toggle(key, 'badge', 'Badge', `Add ${label(key)} to the channel badges when it has a watch badge`)}
     {/snippet}
   </GameList>
+  <FollowsDialog
+    bind:this={followsDialog}
+    listed={settings.pointsChannels.map(channelKey)}
+    onadd={addPointsChannels}
+    onremove={(channel) => update({ pointsChannels: settings!.pointsChannels.filter((c) => c.id !== channel.id) })}
+  />
 {/if}
 
 <style>
