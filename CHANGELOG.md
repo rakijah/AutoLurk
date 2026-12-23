@@ -18,7 +18,6 @@ All notable changes to this project are documented here. The format is based on 
 ### Fixed
 
 - Channel badges work with more than 50 channels in the list
-
 - Channels opened outside AutoLurk while it has nothing to watch are no longer shown as watched forever
 - Turning on a channel's badge option while mining is stopped no longer crashes AutoLurk
 - Campaigns keep updating when an update is due while AutoLurk is busy with something else
