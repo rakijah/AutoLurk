@@ -894,6 +894,24 @@ func (a *Account) lookUpChannel(ctx context.Context, input string) (*channelEntr
 	return &dto, ""
 }
 
+// follows lists the channels the account follows.
+func (a *Account) follows(ctx context.Context) ([]channelEntryDTO, string) {
+	if !a.miner.Login.State().LoggedIn() {
+		return nil, "Log in to Twitch first"
+	}
+	users, err := a.miner.Follows(ctx)
+	if err != nil {
+		return nil, twitchError(err)
+	}
+	out := []channelEntryDTO{}
+	a.miner.Do(func() {
+		for _, u := range users {
+			out = append(out, channelEntryOf(a.miner.Entry(u)))
+		}
+	})
+	return out, ""
+}
+
 func (a *Account) searchCategories(ctx context.Context, query string) ([]categoryDTO, string) {
 	query = strings.TrimSpace(query)
 	if len([]rune(query)) < 2 {

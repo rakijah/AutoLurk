@@ -22,6 +22,7 @@
     details,
     controls,
     hint,
+    actions,
     avatar,
     onchange,
   }: {
@@ -43,6 +44,8 @@
     details?: Snippet<[string]>;
     controls?: Snippet<[string]>;
     hint?: Snippet;
+    /** Shown next to the title. */
+    actions?: Snippet;
     /** Shows a picture slot before each name; null leaves it empty. */
     avatar?: (name: string) => string | null | undefined;
     onchange: (names: string[]) => void;
@@ -183,7 +186,10 @@
 </script>
 
 <svelte:element this={embedded ? 'div' : 'section'} class={embedded ? 'list' : 'panel'}>
-  <svelte:element this={embedded ? 'h3' : 'h2'}>{title}</svelte:element>
+  <div class="row spread">
+    <svelte:element this={embedded ? 'h3' : 'h2'}>{title}</svelte:element>
+    {@render actions?.()}
+  </div>
   {@render hint?.()}
   {#if names.length > 0}
     <svelte:element this={ordered ? 'ol' : 'ul'} class="names" bind:this={reorder.list}>
