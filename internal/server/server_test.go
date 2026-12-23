@@ -150,6 +150,7 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/api/accounts/nobody/log", "localhost", 404, `{"message":"This account doesn't exist"}`, ""},
 		{"GET", "/api/accounts/" + id + "/history", "localhost", 200, "[]", ""},
 		{"GET", "/api/accounts/" + id + "/notifications", "localhost", 200, `{"url":"","hasToken":false,"disabled":[]}`, ""},
+		{"GET", "/api/accounts/" + id + "/follows", "localhost", 400, `{"message":"Log in to Twitch first"}`, ""},
 		{"DELETE", "/api/accounts/" + id, "localhost", 400, `{"message":"The last account can't be removed"}`, ""},
 	}
 	for _, tt := range tests {

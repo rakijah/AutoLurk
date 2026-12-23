@@ -188,6 +188,14 @@ func (s *Server) routes() {
 		}
 		writeJSON(w, http.StatusOK, channel)
 	})
+	s.account("GET /follows", func(w http.ResponseWriter, r *http.Request, a *Account) {
+		channels, message := a.follows(r.Context())
+		if channels == nil {
+			writeError(w, message)
+			return
+		}
+		writeJSON(w, http.StatusOK, channels)
+	})
 	s.account("GET /categories", func(w http.ResponseWriter, r *http.Request, a *Account) {
 		categories, message := a.searchCategories(r.Context(), r.URL.Query().Get("query"))
 		if categories == nil {

@@ -48,6 +48,15 @@ func (m *Miner) LookUpLogins(ctx context.Context, logins []string) ([]model.User
 	return lookUpUsers(ctx, tw, logins, twitch.UsersByLogin, "logins")
 }
 
+// Follows returns the channels the account follows. Call it without the lock.
+func (m *Miner) Follows(ctx context.Context) ([]model.UserData, error) {
+	tw, err := m.client()
+	if err != nil {
+		return nil, err
+	}
+	return fetchFollows(ctx, tw)
+}
+
 func (m *Miner) lookUpUsers(ctx context.Context, ids []int64) ([]model.UserData, error) {
 	tw := m.tw
 	var users []model.UserData
