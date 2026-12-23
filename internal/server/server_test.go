@@ -120,6 +120,29 @@ func TestFollowedBadgesSetting(t *testing.T) {
 	}
 }
 
+func TestSubBadgeState(t *testing.T) {
+	a, err := newAccount("a", t.TempDir(), nil, func() string { return "" }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.miner.Do(func() {
+		m := a.miner
+		m.CheckedBadgeChannels()[5] = true
+		m.SubBadges()[5] = time.Now().Add(-time.Hour)
+		if got := badgeChannelOf(5, m).State; got != "noBadge" {
+			t.Errorf("ended badge for subscribers: %s", got)
+		}
+		m.SubBadges()[5] = time.Now().Add(time.Hour)
+		if got := badgeChannelOf(5, m); got.State != "subOnly" || got.EndsAt == nil {
+			t.Errorf("badge for subscribers: %+v", got)
+		}
+		m.Settings.AddSeenBadge(settings.SeenBadge{CampaignID: "watch", ChannelID: 5, EndsAt: time.Now().Add(time.Hour)})
+		if got := badgeChannelOf(5, m).State; got != "offline" {
+			t.Errorf("with a known watch badge: %s", got)
+		}
+	})
+}
+
 func newTestServer(t *testing.T) (http.Handler, *Manager) {
 	t.Helper()
 	accounts, err := NewManager(t.TempDir(), slog.New(slog.DiscardHandler))

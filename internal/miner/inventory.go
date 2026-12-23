@@ -743,6 +743,7 @@ func (m *Miner) fetchChannelBadges(ctx context.Context) ([]*model.Campaign, erro
 	if len(entries) == 0 {
 		m.unknownBadges = map[int64]bool{}
 		m.checkedBadges = map[int64]bool{}
+		m.subBadges = map[int64]time.Time{}
 		m.Settings.DropEndedBadges(time.Now())
 		return nil, nil
 	}
@@ -791,6 +792,7 @@ func (m *Miner) channelBadges(ctx context.Context, entries []settings.ChannelEnt
 	}
 	m.unknownBadges = map[int64]bool{}
 	m.checkedBadges = map[int64]bool{}
+	m.subBadges = map[int64]time.Time{}
 	for _, id := range ids {
 		m.checkedBadges[id] = true
 		if _, ok := users[id]; !ok {
@@ -814,6 +816,11 @@ func (m *Miner) channelBadges(ctx context.Context, entries []settings.ChannelEnt
 	if err != nil {
 		return nil, err
 	}
+	return m.ownedBadges(owned, users)
+}
+
+// ownedBadges returns the watch badges of the users and notes which users have a badge for subscribers.
+func (m *Miner) ownedBadges(owned ownedCampaignsResponse, users map[int64]model.UserData) ([]*model.Campaign, error) {
 	seen := false
 	var campaigns []*model.Campaign
 	for _, o := range owned.Owned {
@@ -825,6 +832,9 @@ func (m *Miner) channelBadges(ctx context.Context, entries []settings.ChannelEnt
 			continue
 		}
 		for _, oc := range o.Campaigns {
+			if end, ok := model.SubBadgeEnd(oc); ok {
+				m.subBadges[int64(user.ID)] = end
+			}
 			data, ok := model.ChannelBadgeCampaign(oc, user)
 			if !ok {
 				continue

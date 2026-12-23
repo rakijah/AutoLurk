@@ -125,6 +125,8 @@
         return 'Channel not found';
       case 'noBadge':
         return 'No watch badge right now';
+      case 'subOnly':
+        return `Badge needs a subscription, ends ${formatDateTime(info.endsAt!)}`;
       case 'offline':
         return `Offline, watch badge ends ${formatDateTime(info.endsAt!)}`;
       case 'upcoming':

@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/json/jsontext"
 	"strings"
+	"time"
 
 	"github.com/rakijah/autolurk/internal/twitch"
 )
@@ -33,6 +34,20 @@ type OwnedReward struct {
 		DistributionType string `json:"distributionType"`
 		ThumbnailURL     string `json:"thumbnailURL"`
 	} `json:"rewards"`
+}
+
+// SubBadgeEnd returns when a streamer's active badge for subscribers ends. It returns false for other campaigns.
+func SubBadgeEnd(c OwnedCampaign) (time.Time, bool) {
+	if c.BrandName != "CREATOR_LED_BADGE_CAMPAIGN" || c.Status != "ACTIVE" {
+		return time.Time{}, false
+	}
+	for _, group := range c.RewardGroups {
+		if group.ProgressCriteria != nil && group.ProgressCriteria.RequirementType == "SUB" {
+			end, err := time.Parse(time.RFC3339, c.EndAt)
+			return end, err == nil
+		}
+	}
+	return time.Time{}, false
 }
 
 // ChannelBadgeCampaign turns a streamer's badge campaign into a campaign earned on their channel.

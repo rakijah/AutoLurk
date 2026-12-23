@@ -605,6 +605,9 @@ func badgeChannelOf(id int64, m *miner.Miner) badgeChannelDTO {
 			if end, ok := m.Settings.BadgeEnd(id); ok && end.After(time.Now()) {
 				return badgeChannelDTO{ID: id, State: "offline", EndsAt: &end}
 			}
+			if end, ok := m.SubBadges()[id]; ok && end.After(time.Now()) {
+				return badgeChannelDTO{ID: id, State: "subOnly", EndsAt: &end}
+			}
 		}
 		return badgeChannelDTO{ID: id, State: state}
 	}

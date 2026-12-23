@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format is based on 
 - Channels whose watch badge has ended are removed from the channel badges
 - The end of a watch badge is also shown while the channel is offline
 - A channel removed from the channel badges is not added again for the same badge
+- The channel badges show when a channel only has a badge that needs a subscription
 
 ### Fixed
 
