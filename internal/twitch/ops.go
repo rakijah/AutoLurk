@@ -165,6 +165,10 @@ var (
 	UsersByID = raw("UsersById",
 		"query UsersById($ids: [ID!]) { users(ids: $ids) { id login displayName profileImageURL(width: 70) } }")
 
+	FollowedChannels = raw("FollowedChannels",
+		"query FollowedChannels($after: Cursor) { currentUser { follows(first: 100, after: $after) { "+
+			"edges { cursor node { id login displayName profileImageURL(width: 70) } } pageInfo { hasNextPage } } } }")
+
 	SearchCategories = raw("SearchCategories",
 		"query SearchCategories($query: String!) { searchCategories(query: $query, first: 10) { edges { node { id name displayName boxArtURL(width: 52, height: 72) } } } }")
 

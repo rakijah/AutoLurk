@@ -172,6 +172,12 @@ func (m *Miner) fetchInventory(ctx context.Context) error {
 		return err
 	}
 	campaigns = append(campaigns, rewards...)
+	if err := m.fetchFollowed(ctx); err != nil {
+		return err
+	}
+	if _, err := m.addFollowedBadges(ctx); err != nil {
+		return err
+	}
 	badges, err := m.fetchChannelBadges(ctx)
 	if err != nil {
 		return err
@@ -553,8 +559,11 @@ func (m *Miner) fetchOwnedCampaigns(ctx context.Context, channelIDs []string) (o
 	return out, nil
 }
 
-// CheckLiveBadges checks the given live points channels for watch badges, see checkPointsBadge. Call it within Do.
+// CheckLiveBadges checks the given live points channels for watch badges, also seen ones. Call it within Do.
 func (m *Miner) CheckLiveBadges(ids []int64) {
+	for _, id := range ids {
+		m.Settings.ForgetSeenBadges(id)
+	}
 	for _, p := range m.points.channels {
 		if p.Channel.Online() && slices.Contains(ids, p.Channel.ID) {
 			m.checkPointsBadge(p.Channel)
@@ -562,7 +571,7 @@ func (m *Miner) CheckLiveBadges(ids []int64) {
 	}
 }
 
-// checkPointsBadge adds a points channel to the channel badges if it has a watch badge that isn't earned yet.
+// checkPointsBadge adds a points channel to the channel badges if it has a new watch badge that isn't earned yet.
 func (m *Miner) checkPointsBadge(ch *model.Channel) {
 	if !m.wantsBadgeCheck(ch) || m.badgeChecks[ch.ID] || m.ctx == nil {
 		return
@@ -570,67 +579,194 @@ func (m *Miner) checkPointsBadge(ch *model.Channel) {
 	m.badgeChecks[ch.ID] = true
 	m.goRun(m.ctx, func(ctx context.Context) error {
 		defer delete(m.badgeChecks, ch.ID)
-		unearned, err := m.hasUnearnedBadge(ctx, ch)
+		user := model.UserData{ID: twitch.Int(ch.ID), Login: ch.Login, DisplayName: ch.Name(), ProfileImageURL: m.avatars[ch.Login]}
+		owned, err := m.fetchOwnedCampaigns(ctx, []string{idString(ch.ID)})
+		added := false
+		if err == nil {
+			added, err = m.addNewBadges(ctx, []model.UserData{user}, owned, func(int64) bool { return m.wantsBadgeCheck(ch) })
+		}
 		if err != nil {
 			if !canceled(ctx) {
 				m.logf("Badge check failed for %s: %v", ch.Login, err)
 			}
 			return nil
 		}
-		if !unearned || !m.wantsBadgeCheck(ch) {
-			return nil
+		if added {
+			m.RefreshInventory()
 		}
-		entry := settings.ChannelEntry{ID: ch.ID}
-		entry.Update(ch.Login, ch.Name(), m.avatars[ch.Login])
-		m.Settings.BadgeChannels = append(m.Settings.BadgeChannels, entry)
-		m.printf("%s has a channel badge, adding it to the channel badges", ch.Name())
-		m.channelsChanged()
-		m.RefreshInventory()
 		return nil
 	})
 }
 
 func (m *Miner) wantsBadgeCheck(ch *model.Channel) bool {
-	return !m.Settings.Paused && m.Settings.PointsOptions(ch.ID).Badge &&
-		!slices.ContainsFunc(m.Settings.BadgeChannels, func(e settings.ChannelEntry) bool { return e.ID == ch.ID })
+	return !m.Settings.Paused && m.Settings.PointsOptions(ch.ID).Badge && !m.isBadgeChannel(ch.ID)
 }
 
-func (m *Miner) hasUnearnedBadge(ctx context.Context, ch *model.Channel) (bool, error) {
-	owned, err := m.fetchOwnedCampaigns(ctx, []string{idString(ch.ID)})
-	if err != nil {
-		return false, err
-	}
-	groups := map[string]bool{}
-	user := model.UserData{ID: twitch.Int(ch.ID), Login: ch.Login}
+func (m *Miner) isBadgeChannel(id int64) bool {
+	return slices.ContainsFunc(m.Settings.BadgeChannels, func(e settings.ChannelEntry) bool { return e.ID == id })
+}
+
+// addNewBadges adds the channels with a new watch badge that isn't earned yet to the channel badges, as long as
+// wanted is true for them. It returns true if any was added.
+func (m *Miner) addNewBadges(
+	ctx context.Context, users []model.UserData, owned ownedCampaignsResponse, wanted func(id int64) bool,
+) (bool, error) {
+	added := false
 	for _, o := range owned.Owned {
-		for _, c := range o.Campaigns {
-			if c.Status != "ACTIVE" {
-				continue
-			}
-			data, ok := model.ChannelBadgeCampaign(c, user)
-			if !ok {
-				continue
-			}
-			for _, d := range data.TimeBasedDrops {
-				groups[d.ID] = true
-			}
+		if o.Channel == nil {
+			continue
+		}
+		id := int64(o.Channel.ID)
+		i := slices.IndexFunc(users, func(u model.UserData) bool { return int64(u.ID) == id })
+		if i < 0 || !wanted(id) {
+			continue
+		}
+		badges := m.newBadges(users[i], o.Campaigns)
+		if len(badges) == 0 {
+			continue
+		}
+		progress, err := m.channelProgress(ctx, id)
+		if err != nil {
+			return added, err
+		}
+		if wanted(id) && m.takeBadges(users[i], badges, progress) {
+			added = true
 		}
 	}
-	if len(groups) == 0 {
-		return false, nil
+	return added, nil
+}
+
+// newBadges returns the active watch badges that weren't seen yet.
+func (m *Miner) newBadges(user model.UserData, campaigns []model.OwnedCampaign) []model.CampaignData {
+	var badges []model.CampaignData
+	for _, c := range campaigns {
+		if data, ok := model.ChannelBadgeCampaign(c, user); ok && c.Status == "ACTIVE" && !m.Settings.HasSeenBadge(c.ID) {
+			badges = append(badges, data)
+		}
 	}
-	progress, err := m.channelProgress(ctx, ch.ID)
-	if err != nil {
-		return false, err
+	return badges
+}
+
+// takeBadges marks the badges as seen and adds their channel to the channel badges if one isn't earned yet.
+func (m *Miner) takeBadges(user model.UserData, badges []model.CampaignData, progress channelProgressResponse) bool {
+	seen := false
+	for _, b := range badges {
+		seen = m.seeBadge(b, int64(user.ID)) || seen
 	}
+	if !seen {
+		return false
+	}
+	added := hasUnearned(badges, progress)
+	if added {
+		entry := m.Entry(user)
+		m.Settings.BadgeChannels = append(m.Settings.BadgeChannels, entry)
+		m.printf("%s has a channel badge, adding it to the channel badges", entry.Name)
+	}
+	m.channelsChanged()
+	return added
+}
+
+func hasUnearned(badges []model.CampaignData, progress channelProgressResponse) bool {
+	earned := map[string]bool{}
 	for _, c := range progress.Campaigns {
 		for _, g := range c.RewardGroups {
 			if g.Self != nil && g.Self.Status != nil && (*g.Self.Status == "CLAIMED" || *g.Self.Status == "FULFILLED") {
-				delete(groups, g.ID)
+				earned[g.ID] = true
 			}
 		}
 	}
-	return len(groups) > 0, nil
+	return slices.ContainsFunc(badges, func(b model.CampaignData) bool {
+		return slices.ContainsFunc(b.TimeBasedDrops, func(d model.DropData) bool { return !earned[d.ID] })
+	})
+}
+
+// seeBadge keeps the badge from adding its channel to the channel badges again. It returns true if it was new.
+func (m *Miner) seeBadge(badge model.CampaignData, channelID int64) bool {
+	endsAt, _ := time.Parse(time.RFC3339, badge.EndAt)
+	return m.Settings.AddSeenBadge(settings.SeenBadge{CampaignID: badge.ID, ChannelID: channelID, EndsAt: endsAt})
+}
+
+type followedResponse struct {
+	User *struct {
+		Follows *struct {
+			Edges []struct {
+				Cursor string          `json:"cursor"`
+				Node   *model.UserData `json:"node"`
+			} `json:"edges"`
+			PageInfo struct {
+				HasNextPage bool `json:"hasNextPage"`
+			} `json:"pageInfo"`
+		} `json:"follows"`
+	} `json:"currentUser"`
+}
+
+// fetchFollowed updates the followed channels if their badges are wanted. The known ones are kept if it fails.
+func (m *Miner) fetchFollowed(ctx context.Context) error {
+	if !m.Settings.FollowedBadges {
+		m.followed = nil
+		return nil
+	}
+	var followed []model.UserData
+	cursor := ""
+	for {
+		op := twitch.FollowedChannels
+		if cursor != "" {
+			op = op.With(twitch.Vars{"after": cursor})
+		}
+		data, err := m.gql1(ctx, op)
+		if canceled(ctx) {
+			return ctx.Err()
+		}
+		r, _ := twitch.Decode[followedResponse](data)
+		if err == nil && (r.User == nil || r.User.Follows == nil) {
+			err = &twitch.GQLError{Message: "Empty response"}
+		}
+		if err != nil {
+			m.printf("Followed channels unavailable: %v", err)
+			return nil
+		}
+		next := ""
+		for _, e := range r.User.Follows.Edges {
+			if e.Node != nil {
+				followed = append(followed, *e.Node)
+			}
+			next = e.Cursor
+		}
+		if !r.User.Follows.PageInfo.HasNextPage || next == "" || next == cursor {
+			break
+		}
+		cursor = next
+	}
+	m.followed = followed
+	return nil
+}
+
+// addFollowedBadges adds the followed channels with a new watch badge to the channel badges and returns true if any
+// was added. Twitch lists the badges of live channels only.
+func (m *Miner) addFollowedBadges(ctx context.Context) (bool, error) {
+	wanted := func(id int64) bool { return m.Settings.FollowedBadges && !m.isBadgeChannel(id) }
+	var ids []string
+	for _, u := range m.followed {
+		if wanted(int64(u.ID)) {
+			ids = append(ids, idString(int64(u.ID)))
+		}
+	}
+	if len(ids) == 0 {
+		return false, nil
+	}
+	followed := m.followed
+	owned, err := m.fetchOwnedCampaigns(ctx, ids)
+	added := false
+	if err == nil {
+		added, err = m.addNewBadges(ctx, followed, owned, wanted)
+	}
+	if canceled(ctx) {
+		return added, ctx.Err()
+	}
+	if err != nil {
+		m.logf("Followed channel badges unavailable: %v", err)
+	}
+	return added, nil
 }
 
 func (m *Miner) fetchChannelBadges(ctx context.Context) ([]*model.Campaign, error) {
@@ -694,6 +830,7 @@ func (m *Miner) channelBadges(ctx context.Context, entries []settings.ChannelEnt
 	if err != nil {
 		return nil, err
 	}
+	seen := false
 	var campaigns []*model.Campaign
 	for _, o := range owned.Owned {
 		if o.Channel == nil {
@@ -713,7 +850,11 @@ func (m *Miner) channelBadges(ctx context.Context, entries []settings.ChannelEnt
 				return nil, err
 			}
 			campaigns = append(campaigns, c)
+			seen = m.seeBadge(data, int64(user.ID)) || seen
 		}
+	}
+	if seen {
+		m.channelsChanged()
 	}
 	return campaigns, nil
 }

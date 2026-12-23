@@ -554,6 +554,7 @@ func (a *Account) settingsResponse() settingsResponse {
 			Priority:              append([]string{}, s.Priority...),
 			Exclude:               append([]string{}, s.Exclude...),
 			BadgeChannels:         []channelEntryDTO{},
+			FollowedBadges:        s.FollowedBadges,
 			PointsChannels:        []pointsChannelOptionsDTO{},
 			SearchIntervalMinutes: s.SearchIntervalMinutes,
 			CampaignUpdateMinutes: s.CampaignUpdateMinutes,
@@ -622,7 +623,8 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 			return slices.Compact(ids)
 		}
 		refresh := !slices.Equal(badgeIDs(badgeChannels), badgeIDs(s.BadgeChannels)) ||
-			!slices.Equal(pointsIDs(pointsChannels), pointsIDs(s.PointsChannels))
+			!slices.Equal(pointsIDs(pointsChannels), pointsIDs(s.PointsChannels)) ||
+			(u.FollowedBadges && !s.FollowedBadges)
 		key := func(c settings.PointsChannelOptions) [4]any { return [4]any{c.ID, c.Points, c.Streak, c.Badge} }
 		orderChanged := !slices.EqualFunc(pointsChannels, s.PointsChannels, func(x, y settings.PointsChannelOptions) bool {
 			return key(x) == key(y)
@@ -637,6 +639,7 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 		}
 		s.BadgeChannels = badgeChannels
 		s.PointsChannels = pointsChannels
+		s.FollowedBadges = u.FollowedBadges
 		s.SearchIntervalMinutes = clamp(u.SearchIntervalMinutes, settings.MinSearchInterval, settings.MaxSearchInterval)
 		campaignUpdate := clamp(u.CampaignUpdateMinutes, settings.MinCampaignUpdate, settings.MaxCampaignUpdate)
 		// Restarts the campaign update timer with the new interval.

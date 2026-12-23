@@ -192,6 +192,7 @@ type settingsDTO struct {
 	Priority              []string                  `json:"priority"`
 	Exclude               []string                  `json:"exclude"`
 	BadgeChannels         []channelEntryDTO         `json:"badgeChannels"`
+	FollowedBadges        bool                      `json:"followedBadges"`
 	PointsChannels        []pointsChannelOptionsDTO `json:"pointsChannels"`
 	SearchIntervalMinutes int                       `json:"searchIntervalMinutes"`
 	CampaignUpdateMinutes int                       `json:"campaignUpdateMinutes"`

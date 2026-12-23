@@ -613,6 +613,13 @@ func (m *Miner) singleChannelLoop(ctx context.Context) error {
 		if err := m.pollSingleChannels(ctx); err != nil {
 			return err
 		}
+		added, err := m.addFollowedBadges(ctx)
+		if err != nil {
+			return err
+		}
+		if added {
+			m.RefreshInventory()
+		}
 		changed, err := m.points.poll(ctx)
 		switch {
 		case canceled(ctx):

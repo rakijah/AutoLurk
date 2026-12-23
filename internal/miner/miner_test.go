@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -498,5 +499,59 @@ func TestApplyStreamsMarksOffline(t *testing.T) {
 	}, nil)
 	if ended.Online() || unknown.Online() || !on.Online() {
 		t.Errorf("online = %v, %v, %v, want only the last", ended.Online(), unknown.Online(), on.Online())
+	}
+}
+
+func badgeCampaign(t *testing.T, id string) model.OwnedCampaign {
+	t.Helper()
+	var c model.OwnedCampaign
+	data := `{"id":"` + id + `","brandName":"CREATOR_LED_BADGE_CAMPAIGN","status":"ACTIVE",
+		"startAt":"2026-01-01T00:00:00Z","endAt":"2999-01-01T00:00:00Z","rewardGroups":[{"id":"group-` + id + `",
+		"progressCriteria":{"requirementType":"WATCH","requirements":{"minutesWatched":30}},"rewards":[{"id":"r"}]}]}`
+	if err := json.Unmarshal([]byte(data), &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestBadgeIsAddedOnce(t *testing.T) {
+	m := newTestMiner(t)
+	user := model.UserData{ID: 5, Login: "five", DisplayName: "Five"}
+	first := []model.OwnedCampaign{badgeCampaign(t, "a")}
+	badges := m.newBadges(user, first)
+	if !m.takeBadges(user, badges, channelProgressResponse{}) || !m.isBadgeChannel(5) {
+		t.Fatal("the channel wasn't added")
+	}
+	if m.takeBadges(user, badges, channelProgressResponse{}) || len(m.Settings.BadgeChannels) != 1 {
+		t.Error("the channel was added twice")
+	}
+
+	m.Settings.BadgeChannels = nil
+	if got := m.newBadges(user, first); len(got) != 0 {
+		t.Errorf("a removed channel has new badges: %v", got)
+	}
+	if got := m.newBadges(user, append(first, badgeCampaign(t, "b"))); len(got) != 1 || got[0].ID != "b" {
+		t.Errorf("new badges = %v, want only b", got)
+	}
+	m.Settings.ForgetSeenBadges(5)
+	if got := m.newBadges(user, first); len(got) != 1 {
+		t.Error("a forgotten badge isn't new")
+	}
+}
+
+func TestEarnedBadgeIsNotAdded(t *testing.T) {
+	m := newTestMiner(t)
+	user := model.UserData{ID: 5, Login: "five"}
+	campaigns := []model.OwnedCampaign{badgeCampaign(t, "a")}
+	var progress channelProgressResponse
+	data := `{"channelDropCampaignsProgress":[{"id":"a","rewardGroups":[{"id":"group-a","self":{"status":"CLAIMED"}}]}]}`
+	if err := json.Unmarshal([]byte(data), &progress); err != nil {
+		t.Fatal(err)
+	}
+	if m.takeBadges(user, m.newBadges(user, campaigns), progress) || m.isBadgeChannel(5) {
+		t.Error("the channel of an earned badge was added")
+	}
+	if len(m.newBadges(user, campaigns)) != 0 {
+		t.Error("the earned badge is checked again")
 	}
 }
