@@ -54,6 +54,10 @@ type Settings struct {
 	CampaignUpdateMinutes int `json:"campaignUpdateMinutes"`
 	// How long a drop may not progress before another channel is tried.
 	StallTimeoutMinutes int `json:"stallTimeoutMinutes"`
+	// Add followed channels to the channel badges when they have a watch badge.
+	FollowedBadges bool `json:"followedBadges"`
+	// Badges that had their channel on the channel badges list. They don't add it again.
+	SeenBadges []SeenBadge `json:"seenBadges"`
 }
 
 func Default() *Settings {
@@ -127,6 +131,55 @@ func (e *ChannelEntry) Update(login, name, avatarURL string) bool {
 		e.AvatarURL = avatarURL
 	}
 	return true
+}
+
+// SeenBadge is the badge campaign of a channel.
+type SeenBadge struct {
+	CampaignID string    `json:"campaignId"`
+	ChannelID  int64     `json:"channelId"`
+	EndsAt     time.Time `json:"endsAt,omitzero"`
+}
+
+func (s *Settings) HasSeenBadge(campaignID string) bool {
+	return slices.ContainsFunc(s.SeenBadges, func(b SeenBadge) bool { return b.CampaignID == campaignID })
+}
+
+// AddSeenBadge adds or updates the badge and returns true if it was missing.
+func (s *Settings) AddSeenBadge(badge SeenBadge) bool {
+	i := slices.IndexFunc(s.SeenBadges, func(b SeenBadge) bool { return b.CampaignID == badge.CampaignID })
+	if i >= 0 {
+		s.SeenBadges[i] = badge
+		return false
+	}
+	s.SeenBadges = append(s.SeenBadges, badge)
+	return true
+}
+
+// BadgeEnd returns when the last seen badge of the channel ends. It returns false if none was seen or an end is unknown.
+func (s *Settings) BadgeEnd(channelID int64) (time.Time, bool) {
+	var end time.Time
+	for _, b := range s.SeenBadges {
+		if b.ChannelID != channelID {
+			continue
+		}
+		if b.EndsAt.IsZero() {
+			return time.Time{}, false
+		}
+		if b.EndsAt.After(end) {
+			end = b.EndsAt
+		}
+	}
+	return end, !end.IsZero()
+}
+
+// DropEndedBadges forgets the badges that ended.
+func (s *Settings) DropEndedBadges(now time.Time) {
+	s.SeenBadges = slices.DeleteFunc(s.SeenBadges, func(b SeenBadge) bool { return !b.EndsAt.IsZero() && b.EndsAt.Before(now) })
+}
+
+// ForgetSeenBadges lets the badges of the channel add it to the channel badges again.
+func (s *Settings) ForgetSeenBadges(channelID int64) {
+	s.SeenBadges = slices.DeleteFunc(s.SeenBadges, func(b SeenBadge) bool { return b.ChannelID == channelID })
 }
 
 // PointsChannelOptions is a channel on the channel points list.

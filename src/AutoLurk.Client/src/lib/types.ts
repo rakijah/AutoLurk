@@ -164,6 +164,7 @@ export interface Settings {
   priority: string[];
   exclude: string[];
   badgeChannels: ChannelEntry[];
+  followedBadges: boolean;
   pointsChannels: PointsChannelOptions[];
   searchIntervalMinutes: number;
   campaignUpdateMinutes: number;
@@ -211,7 +212,7 @@ export interface EarnedPoints {
 
 export interface BadgeChannel {
   id: number;
-  state: 'notChecked' | 'notFound' | 'noBadge' | 'upcoming' | 'active' | 'earned';
+  state: 'notChecked' | 'notFound' | 'noBadge' | 'offline' | 'upcoming' | 'active' | 'earned';
   currentMinutes: number;
   requiredMinutes: number;
   startsAt: string | null;

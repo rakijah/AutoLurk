@@ -13,6 +13,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/rakijah/autolurk/internal/settings"
 )
 
 func TestHostAllowed(t *testing.T) {
@@ -95,6 +97,26 @@ func TestPointsChannelOptionsDefaults(t *testing.T) {
 	}
 	if u.BadgeChannels != nil {
 		t.Error("a missing list must stay nil")
+	}
+}
+
+func TestFollowedBadgesSetting(t *testing.T) {
+	a, err := newAccount("a", t.TempDir(), nil, func() string { return "" }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel := settings.ChannelEntry{ID: 5, Login: "five"}
+	a.miner.Do(func() { a.miner.Settings.BadgeChannels = []settings.ChannelEntry{channel} })
+	var u settingsUpdate
+	if err := json.Unmarshal([]byte(`{"priorityMode":"endingSoonest","followedBadges":true}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if message := a.updateSettings(u); message != "" {
+		t.Fatal(message)
+	}
+	got := a.settingsResponse().Settings
+	if !got.FollowedBadges || len(got.BadgeChannels) != 1 {
+		t.Errorf("got %+v, want the setting on and the channel kept", got)
 	}
 }
 

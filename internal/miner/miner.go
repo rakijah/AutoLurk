@@ -142,6 +142,7 @@ type Miner struct {
 	reportedClaims      map[string]bool
 	unknownBadges       map[int64]bool
 	checkedBadges       map[int64]bool
+	followed            []model.UserData
 	topicChannels       map[int64]bool
 	raidChannels        map[int64]bool
 	channelsFetchedAt   time.Time

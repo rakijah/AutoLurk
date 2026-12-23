@@ -192,6 +192,7 @@ type settingsDTO struct {
 	Priority              []string                  `json:"priority"`
 	Exclude               []string                  `json:"exclude"`
 	BadgeChannels         []channelEntryDTO         `json:"badgeChannels"`
+	FollowedBadges        bool                      `json:"followedBadges"`
 	PointsChannels        []pointsChannelOptionsDTO `json:"pointsChannels"`
 	SearchIntervalMinutes int                       `json:"searchIntervalMinutes"`
 	CampaignUpdateMinutes int                       `json:"campaignUpdateMinutes"`
@@ -600,6 +601,10 @@ func badgeChannelOf(id int64, m *miner.Miner) badgeChannelDTO {
 		state := "notChecked"
 		if m.CheckedBadgeChannels()[id] {
 			state = "noBadge"
+			// Twitch only shows the badges of live channels.
+			if end, ok := m.Settings.BadgeEnd(id); ok && end.After(time.Now()) {
+				return badgeChannelDTO{ID: id, State: "offline", EndsAt: &end}
+			}
 		}
 		return badgeChannelDTO{ID: id, State: state}
 	}

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- "Automatically earn badges for followed channels" adds followed channels to the channel badges while they have a watch badge
+
+### Changed
+
+- Channels whose watch badge has ended are removed from the channel badges
+- The end of a watch badge is also shown while the channel is offline
+- A channel removed from the channel badges is not added again for the same badge
+
+### Fixed
+
+- Channel badges work with more than 50 channels in the list
+
 ## [2.0.1] - 2026-12-21
 
 ### Fixed

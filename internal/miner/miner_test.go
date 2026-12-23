@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -498,5 +499,115 @@ func TestApplyStreamsMarksOffline(t *testing.T) {
 	}, nil)
 	if ended.Online() || unknown.Online() || !on.Online() {
 		t.Errorf("online = %v, %v, %v, want only the last", ended.Online(), unknown.Online(), on.Online())
+	}
+}
+
+func badgeCampaign(t *testing.T, id string) model.OwnedCampaign {
+	t.Helper()
+	var c model.OwnedCampaign
+	data := `{"id":"` + id + `","brandName":"CREATOR_LED_BADGE_CAMPAIGN","status":"ACTIVE",
+		"startAt":"2026-01-01T00:00:00Z","endAt":"2999-01-01T00:00:00Z","rewardGroups":[{"id":"group-` + id + `",
+		"progressCriteria":{"requirementType":"WATCH","requirements":{"minutesWatched":30}},"rewards":[{"id":"r"}]}]}`
+	if err := json.Unmarshal([]byte(data), &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestBadgeIsAddedOnce(t *testing.T) {
+	m := newTestMiner(t)
+	user := model.UserData{ID: 5, Login: "five", DisplayName: "Five"}
+	first := []model.OwnedCampaign{badgeCampaign(t, "a")}
+	badges := m.newBadges(user, first)
+	if !m.takeBadges(user, badges, channelProgressResponse{}) || !m.isBadgeChannel(5) {
+		t.Fatal("the channel wasn't added")
+	}
+	if m.takeBadges(user, badges, channelProgressResponse{}) || len(m.Settings.BadgeChannels) != 1 {
+		t.Error("the channel was added twice")
+	}
+
+	m.Settings.BadgeChannels = nil
+	if got := m.newBadges(user, first); len(got) != 0 {
+		t.Errorf("a removed channel has new badges: %v", got)
+	}
+	if got := m.newBadges(user, append(first, badgeCampaign(t, "b"))); len(got) != 1 || got[0].ID != "b" {
+		t.Errorf("new badges = %v, want only b", got)
+	}
+	m.Settings.ForgetSeenBadges(5)
+	if got := m.newBadges(user, first); len(got) != 1 {
+		t.Error("a forgotten badge isn't new")
+	}
+}
+
+func TestEarnedBadgeIsNotAdded(t *testing.T) {
+	m := newTestMiner(t)
+	user := model.UserData{ID: 5, Login: "five"}
+	campaigns := []model.OwnedCampaign{badgeCampaign(t, "a")}
+	var progress channelProgressResponse
+	data := `{"channelDropCampaignsProgress":[{"id":"a","rewardGroups":[{"id":"group-a","self":{"status":"CLAIMED"}}]}]}`
+	if err := json.Unmarshal([]byte(data), &progress); err != nil {
+		t.Fatal(err)
+	}
+	if m.takeBadges(user, m.newBadges(user, campaigns), progress) || m.isBadgeChannel(5) {
+		t.Error("the channel of an earned badge was added")
+	}
+	if len(m.newBadges(user, campaigns)) != 0 {
+		t.Error("the earned badge is checked again")
+	}
+}
+
+func TestEndedBadgeChannelsAreRemoved(t *testing.T) {
+	m := newTestMiner(t)
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	for id := range int64(5) {
+		m.Settings.BadgeChannels = append(m.Settings.BadgeChannels, settings.ChannelEntry{ID: id, Login: "channel"})
+	}
+	m.Settings.SeenBadges = []settings.SeenBadge{
+		{CampaignID: "ended", ChannelID: 0, EndsAt: past},
+		{CampaignID: "running", ChannelID: 1, EndsAt: future},
+		{CampaignID: "older", ChannelID: 2, EndsAt: past},
+		{CampaignID: "newer", ChannelID: 2, EndsAt: future},
+		{CampaignID: "unknown end", ChannelID: 3},
+	}
+	m.removeEndedBadgeChannels(now)
+	var left []int64
+	for _, c := range m.Settings.BadgeChannels {
+		left = append(left, c.ID)
+	}
+	if !slices.Equal(left, []int64{1, 2, 3, 4}) {
+		t.Errorf("channels left = %v, want all but 0", left)
+	}
+	if m.Settings.HasSeenBadge("ended") || !m.Settings.HasSeenBadge("running") {
+		t.Errorf("seen badges = %v", m.Settings.SeenBadges)
+	}
+}
+
+func TestSideNavFollowed(t *testing.T) {
+	var d sideNavData
+	data := `{"sideNav":{"sections":{"edges":[
+		{"node":{"id":"provider-side-nav-recommended-streams-1","content":{"edges":[{"node":{"broadcaster":{"id":"9","login":"other"}}}]}}},
+		{"node":{"id":"provider-side-nav-followed-channels-1","content":{"edges":[
+			{"node":{"broadcaster":{"id":"1","login":"live"}}},{"node":null},{"node":{"id":"2","login":"offline"}}]}}}]}}}`
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
+		t.Fatal(err)
+	}
+	users, ok := d.followed()
+	if !ok || len(users) != 2 || users[0].Login != "live" || users[0].ID != 1 || users[1].Login != "offline" {
+		t.Errorf("followed = %v, %v", users, ok)
+	}
+	if _, ok := (sideNavData{}).followed(); ok {
+		t.Error("followed channels without a section")
+	}
+}
+
+func TestMergeUsers(t *testing.T) {
+	first := []model.UserData{{ID: 3}, {ID: 1}}
+	var got []int64
+	for _, u := range mergeUsers(first, []model.UserData{{ID: 1}, {ID: 2}, {ID: 3}}) {
+		got = append(got, int64(u.ID))
+	}
+	if !slices.Equal(got, []int64{3, 1, 2}) {
+		t.Errorf("got %v, want the first order and then the missing user", got)
 	}
 }
