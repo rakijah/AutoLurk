@@ -194,6 +194,41 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
+func TestAccountListPaused(t *testing.T) {
+	h, accounts := newTestServer(t)
+	if _, err := accounts.Add(); err != nil {
+		t.Fatal(err)
+	}
+	id := accounts.List()[1].ID
+	request := func(method, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+		req.Host = "localhost"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, tt := range []struct {
+		action string
+		paused bool
+	}{{"pause", true}, {"resume", false}} {
+		if rec := request("POST", "/api/accounts/"+id+"/"+tt.action); rec.Code != http.StatusNoContent {
+			t.Fatalf("%s: status %d", tt.action, rec.Code)
+		}
+		var list []map[string]any
+		if err := json.Unmarshal(request("GET", "/api/accounts").Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		if list[0]["paused"] != false || list[1]["paused"] != tt.paused {
+			t.Errorf("%s: paused %v, %v", tt.action, list[0]["paused"], list[1]["paused"])
+		}
+		for _, key := range []string{"watching", "outside"} {
+			if v, ok := list[1][key].([]any); !ok || len(v) != 0 {
+				t.Errorf("%s: %s is %v, want []", tt.action, key, list[1][key])
+			}
+		}
+	}
+}
+
 func TestCrossOriginRejected(t *testing.T) {
 	h, accounts := newTestServer(t)
 	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/accounts/"+accounts.List()[0].ID+"/refresh", nil)

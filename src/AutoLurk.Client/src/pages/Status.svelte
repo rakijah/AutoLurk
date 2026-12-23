@@ -6,6 +6,7 @@
   import PointsBadges from '../components/PointsBadges.svelte';
   import Spinner from '../components/Spinner.svelte';
   import { errorText, get, send } from '../lib/api';
+  import { reasonText } from '../lib/channels';
   import { dayText, formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type { Channel, ClaimedDrop, OutsideWatch, Settings, Status } from '../lib/types';
@@ -67,17 +68,6 @@
     await run('PUT', `points-channels/${watch.channelId}`, `${watch.name} added to channel points`);
     adding = adding.filter((id) => id !== watch.channelId);
     if (hadFocus) requestAnimationFrame(() => button.isConnected && button.focus());
-  }
-
-  function reasonText(channel: Channel) {
-    switch (channel.reason) {
-      case 'drop':
-        return 'Mining a drop';
-      case 'streak':
-        return 'Keeping a watch streak';
-      default:
-        return 'Channel points';
-    }
   }
 
   function outsideText(watch: OutsideWatch) {

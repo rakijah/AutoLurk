@@ -1,5 +1,5 @@
 import { get } from './api';
-import type { ChannelEntry } from './types';
+import type { Channel, ChannelEntry } from './types';
 
 export const channelKey = (channel: ChannelEntry) => String(channel.id);
 
@@ -8,6 +8,18 @@ export function channelLabel(channel: ChannelEntry | undefined) {
   if (!channel) return '';
   const name = channel.name ?? channel.login;
   return name.toLowerCase() === channel.login ? name : `${name} (${channel.login})`;
+}
+
+/** Why a channel is watched. */
+export function reasonText(channel: Channel) {
+  switch (channel.reason) {
+    case 'drop':
+      return 'Mining a drop';
+    case 'streak':
+      return 'Keeping a watch streak';
+    default:
+      return 'Channel points';
+  }
 }
 
 /** Looks up a typed channel name or link. */

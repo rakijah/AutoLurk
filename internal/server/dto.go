@@ -299,11 +299,17 @@ type pinRequest struct {
 }
 
 type accountDTO struct {
-	ID        string         `json:"id"`
-	Username  *string        `json:"username"`
-	LoggedIn  bool           `json:"loggedIn"`
-	State     miner.Activity `json:"state"`
-	AvatarURL *string        `json:"avatarUrl"`
+	ID                string            `json:"id"`
+	Username          *string           `json:"username"`
+	LoggedIn          bool              `json:"loggedIn"`
+	State             miner.Activity    `json:"state"`
+	Status            string            `json:"status"`
+	Paused            bool              `json:"paused"`
+	AvatarURL         *string           `json:"avatarUrl"`
+	Watching          []channelDTO      `json:"watching"`
+	Outside           []outsideWatchDTO `json:"outside"`
+	DropPausedOutside bool              `json:"dropPausedOutside"`
+	Progress          *progressDTO      `json:"progress"`
 }
 
 type accountOrderRequest struct {

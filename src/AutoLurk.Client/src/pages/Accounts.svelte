@@ -1,11 +1,14 @@
 <script lang="ts">
-  import { GripVertical, Plus, Trash } from '@lucide/svelte';
+  import { GripVertical, Pause, Play, Plus, Trash } from '@lucide/svelte';
+  import AccountSlots from '../components/AccountSlots.svelte';
   import Avatar from '../components/Avatar.svelte';
   import { accounts } from '../lib/accounts.svelte';
   import { errorText } from '../lib/api';
   import { toast, toastError } from '../lib/toasts.svelte';
   import { Reorder } from '../lib/reorder.svelte';
   import type { Account, Status } from '../lib/types';
+
+  const REFRESH_INTERVAL = 5000;
 
   // Every page gets the status; this one doesn't need it.
   let {}: { status: Status } = $props();
@@ -20,6 +23,19 @@
   );
 
   const label = (account: Account | undefined) => (account ? accounts.label(account) : '');
+
+  $effect(() => {
+    const refresh = () => {
+      if (!document.hidden) accounts.load().catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, REFRESH_INTERVAL);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  });
 
   async function act(action: () => Promise<void>, done?: string) {
     try {
@@ -66,6 +82,18 @@
           </button>
           <Avatar url={account.avatarUrl} />
           <span class="name wrap">{label(account)}</span>
+          {#if account.paused || account.loggedIn}
+            {const action = $derived(account.paused ? 'Resume mining' : 'Pause mining')}
+            <button
+              class={{ primary: account.paused }}
+              aria-label="{action} for {label(account)}"
+              title={account.paused ? 'Resume mining' : 'Suspends all mining and disconnects all websockets'}
+              onclick={() => act(() => accounts.setPaused(account.id, !account.paused))}
+            >
+              {#if account.paused}<Play size={16} aria-hidden="true" />{:else}<Pause size={16} aria-hidden="true" />{/if}
+              <span class="action">{action}</span>
+            </button>
+          {/if}
           <button
             class="icon"
             aria-label="Remove {label(account)}"
@@ -75,6 +103,7 @@
           >
             <Trash size={16} aria-hidden="true" />
           </button>
+          <div class="slots"><AccountSlots {account} /></div>
         </li>
       {/if}
     {/each}
@@ -92,6 +121,7 @@
 
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     padding-block: 0.375rem;
@@ -121,4 +151,21 @@
     cursor: grabbing;
   }
 
+  /* Lines up with the avatar, after the handle. */
+  .slots {
+    flex: 0 0 100%;
+    min-inline-size: 0;
+    padding-inline-start: 2.75rem;
+    padding-block-end: 0.25rem;
+  }
+
+  @media (width < 30rem) {
+    .action {
+      display: none;
+    }
+
+    .slots {
+      padding-inline-start: 0;
+    }
+  }
 </style>

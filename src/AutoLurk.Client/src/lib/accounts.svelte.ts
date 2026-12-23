@@ -7,9 +7,16 @@ const STORAGE_KEY = 'account';
 class Accounts {
   list = $state.raw<Account[]>([]);
   current = $state('');
+  private requested = 0;
+  private applied = 0;
 
+  /** Responses older than the shown list are ignored. */
   async load() {
-    this.list = await getRoot<Account[]>('accounts');
+    const request = ++this.requested;
+    const list = await getRoot<Account[]>('accounts');
+    if (request <= this.applied) return;
+    this.applied = request;
+    this.list = list;
   }
 
   /** Picks the wanted account if it exists, else the last used one, else the first. */
@@ -37,8 +44,14 @@ class Accounts {
     await this.load();
   }
 
+  async setPaused(id: string, paused: boolean) {
+    await sendRoot('POST', `accounts/${id}/${paused ? 'pause' : 'resume'}`);
+    await this.load();
+  }
+
   async reorder(ids: string[]) {
     // Shown at once; the server's order replaces it.
+    this.applied = this.requested;
     this.list = ids.map((id) => this.list.find((a) => a.id === id)!).filter(Boolean);
     try {
       await sendRoot('PUT', 'accounts/order', { ids });
