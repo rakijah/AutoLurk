@@ -227,7 +227,8 @@ export interface Notifications {
   disabled: AlertType[];
 }
 
-export interface Account {
+export interface Account
+  extends Pick<Status, 'status' | 'paused' | 'watching' | 'outside' | 'dropPausedOutside' | 'progress'> {
   id: string;
   username: string | null;
   loggedIn: boolean;
