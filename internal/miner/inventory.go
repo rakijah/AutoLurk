@@ -1,6 +1,7 @@
 package miner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -774,6 +775,7 @@ func (m *Miner) fetchChannelBadges(ctx context.Context) ([]*model.Campaign, erro
 	if len(entries) == 0 {
 		m.unknownBadges = map[int64]bool{}
 		m.checkedBadges = map[int64]bool{}
+		m.Settings.DropEndedBadges(time.Now())
 		return nil, nil
 	}
 	campaigns, err := m.channelBadges(ctx, entries)
@@ -785,7 +787,21 @@ func (m *Miner) fetchChannelBadges(ctx context.Context) ([]*model.Campaign, erro
 		m.printf("Channel badges unavailable: %v", err)
 		return nil, nil
 	}
+	m.removeEndedBadgeChannels(time.Now())
 	return campaigns, nil
+}
+
+// removeEndedBadgeChannels removes the channels whose seen badges all ended. Channels without a seen badge stay.
+func (m *Miner) removeEndedBadgeChannels(now time.Time) {
+	for _, entry := range slices.Clone(m.Settings.BadgeChannels) {
+		if end, ok := m.Settings.BadgeEnd(entry.ID); !ok || !end.Before(now) {
+			continue
+		}
+		m.Settings.BadgeChannels = slices.DeleteFunc(m.Settings.BadgeChannels, func(e settings.ChannelEntry) bool { return e.ID == entry.ID })
+		m.printf("The channel badge of %s has ended, removing the channel from the list", cmp.Or(entry.Name, entry.Login))
+		m.channelsChanged()
+	}
+	m.Settings.DropEndedBadges(now)
 }
 
 func (m *Miner) channelBadges(ctx context.Context, entries []settings.ChannelEntry) ([]*model.Campaign, error) {

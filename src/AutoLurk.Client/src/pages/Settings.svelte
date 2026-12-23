@@ -122,6 +122,8 @@
         return 'Channel not found';
       case 'noBadge':
         return 'No watch badge right now';
+      case 'offline':
+        return `Offline, watch badge ends ${formatDateTime(info.endsAt!)}`;
       case 'upcoming':
         return `Watch badge from ${formatDateTime(info.startsAt!)}`;
       case 'active':
@@ -333,7 +335,7 @@
       {#snippet hint()}
         <p class="small muted">
           Badges that streamers set up for their own channel. A listed channel is watched first while it is live, and
-          removed from the list once its watch badge is earned.
+          removed from the list once its watch badge is earned or has ended.
         </p>
         {@render option('followedBadges', 'Automatically earn badges for followed channels')}
       {/snippet}

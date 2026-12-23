@@ -555,3 +555,30 @@ func TestEarnedBadgeIsNotAdded(t *testing.T) {
 		t.Error("the earned badge is checked again")
 	}
 }
+
+func TestEndedBadgeChannelsAreRemoved(t *testing.T) {
+	m := newTestMiner(t)
+	now := time.Now()
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	for id := range int64(5) {
+		m.Settings.BadgeChannels = append(m.Settings.BadgeChannels, settings.ChannelEntry{ID: id, Login: "channel"})
+	}
+	m.Settings.SeenBadges = []settings.SeenBadge{
+		{CampaignID: "ended", ChannelID: 0, EndsAt: past},
+		{CampaignID: "running", ChannelID: 1, EndsAt: future},
+		{CampaignID: "older", ChannelID: 2, EndsAt: past},
+		{CampaignID: "newer", ChannelID: 2, EndsAt: future},
+		{CampaignID: "unknown end", ChannelID: 3},
+	}
+	m.removeEndedBadgeChannels(now)
+	var left []int64
+	for _, c := range m.Settings.BadgeChannels {
+		left = append(left, c.ID)
+	}
+	if !slices.Equal(left, []int64{1, 2, 3, 4}) {
+		t.Errorf("channels left = %v, want all but 0", left)
+	}
+	if m.Settings.HasSeenBadge("ended") || !m.Settings.HasSeenBadge("running") {
+		t.Errorf("seen badges = %v", m.Settings.SeenBadges)
+	}
+}

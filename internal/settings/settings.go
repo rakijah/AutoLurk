@@ -144,15 +144,37 @@ func (s *Settings) HasSeenBadge(campaignID string) bool {
 	return slices.ContainsFunc(s.SeenBadges, func(b SeenBadge) bool { return b.CampaignID == campaignID })
 }
 
-// AddSeenBadge adds the badge and returns true if it was missing. Ended badges are dropped.
+// AddSeenBadge adds or updates the badge and returns true if it was missing.
 func (s *Settings) AddSeenBadge(badge SeenBadge) bool {
-	if s.HasSeenBadge(badge.CampaignID) {
+	i := slices.IndexFunc(s.SeenBadges, func(b SeenBadge) bool { return b.CampaignID == badge.CampaignID })
+	if i >= 0 {
+		s.SeenBadges[i] = badge
 		return false
 	}
-	now := time.Now()
-	s.SeenBadges = slices.DeleteFunc(s.SeenBadges, func(b SeenBadge) bool { return !b.EndsAt.IsZero() && b.EndsAt.Before(now) })
 	s.SeenBadges = append(s.SeenBadges, badge)
 	return true
+}
+
+// BadgeEnd returns when the last seen badge of the channel ends. It returns false if none was seen or an end is unknown.
+func (s *Settings) BadgeEnd(channelID int64) (time.Time, bool) {
+	var end time.Time
+	for _, b := range s.SeenBadges {
+		if b.ChannelID != channelID {
+			continue
+		}
+		if b.EndsAt.IsZero() {
+			return time.Time{}, false
+		}
+		if b.EndsAt.After(end) {
+			end = b.EndsAt
+		}
+	}
+	return end, !end.IsZero()
+}
+
+// DropEndedBadges forgets the badges that ended.
+func (s *Settings) DropEndedBadges(now time.Time) {
+	s.SeenBadges = slices.DeleteFunc(s.SeenBadges, func(b SeenBadge) bool { return !b.EndsAt.IsZero() && b.EndsAt.Before(now) })
 }
 
 // ForgetSeenBadges lets the badges of the channel add it to the channel badges again.

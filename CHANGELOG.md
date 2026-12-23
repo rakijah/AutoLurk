@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ### Changed
 
+- Channels whose watch badge has ended are removed from the channel badges
+- The end of a watch badge is also shown while the channel is offline
 - A channel removed from the channel badges is not added again for the same badge
 
 ### Fixed
