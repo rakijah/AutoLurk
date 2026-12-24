@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { reasonText } from '../lib/channels';
+  import { hasProgress, reasonText } from '../lib/channels';
   import { dayText, formatPercent } from '../lib/format';
   import type { Account } from '../lib/types';
   import Avatar from './Avatar.svelte';
@@ -40,12 +40,12 @@
           {:else if channel}
             <div class="row">
               {@render slotChannel(channel.login, channel.name, channel.avatarUrl)}
-              <span class={['small', channel.reason === 'drop' ? 'good' : 'muted']}>{reasonText(channel)}</span>
+              <span class={['small', hasProgress(channel) ? 'good' : 'muted']}>{reasonText(channel)}</span>
             </div>
           {:else}
             <p class="empty small muted">No channel to watch</p>
           {/if}
-          {#if channel?.reason === 'drop' && progress}
+          {#if hasProgress(channel) && progress}
             <div class="meter small">
               <div class="row spread">
                 <span id="{id}-drop" class="wrap">{progress.rewards}</span>

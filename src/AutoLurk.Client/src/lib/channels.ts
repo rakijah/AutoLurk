@@ -11,6 +11,9 @@ export function channelLabel(channel: ChannelEntry | undefined) {
 }
 
 /** Why a channel is watched. */
+/** Whether the shown drop progress is earned on this channel. */
+export const hasProgress = (channel: Channel | undefined) => channel?.reason === 'drop' || channel?.reason === 'badge';
+
 export function reasonText(channel: Channel) {
   switch (channel.reason) {
     case 'drop':
