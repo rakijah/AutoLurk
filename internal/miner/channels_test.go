@@ -182,7 +182,9 @@ func TestNoProgressCheckAfterStop(t *testing.T) {
 		})
 		time.Sleep(time.Minute)
 		cancel()
-		<-done
+		if err := <-done; err == nil {
+			t.Error("the watch loop didn't stop")
+		}
 	})
 }
 
