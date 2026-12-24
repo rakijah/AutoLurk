@@ -17,6 +17,8 @@ export function reasonText(channel: Channel) {
       return 'Mining a drop';
     case 'streak':
       return 'Keeping a watch streak';
+    case 'badge':
+      return 'Earning a channel badge';
     default:
       return 'Channel points';
   }

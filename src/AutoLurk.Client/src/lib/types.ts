@@ -43,7 +43,7 @@ export interface Channel {
   drops: boolean;
   restricted: boolean;
   watching: boolean;
-  reason: 'none' | 'drop' | 'streak' | 'points' | null;
+  reason: 'none' | 'drop' | 'streak' | 'points' | 'badge' | null;
   points: number | null;
   streak: StreakState | null;
   streakCount: number | null;
