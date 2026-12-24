@@ -143,6 +143,7 @@ type Miner struct {
 	unknownBadges       map[int64]bool
 	checkedBadges       map[int64]bool
 	subBadges           map[int64]time.Time
+	earnedBadges        map[string]bool
 	followed            []model.UserData
 	topicChannels       map[int64]bool
 	raidChannels        map[int64]bool
@@ -193,6 +194,7 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 		unknownBadges:    map[int64]bool{},
 		checkedBadges:    map[int64]bool{},
 		subBadges:        map[int64]time.Time{},
+		earnedBadges:     map[string]bool{},
 		topicChannels:    map[int64]bool{},
 		raidChannels:     map[int64]bool{},
 		stalled:          map[int64]time.Time{},
