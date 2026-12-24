@@ -97,15 +97,19 @@ func (m *Miner) updateWantedGames() {
 	if m.Settings.PinnedCampaign == "" {
 		return
 	}
-	if pinned := m.Pinned(); pinned != nil && pinned.CanFinish() {
+	pinned := m.Pinned()
+	if pinned != nil && pinned.CanFinish() {
 		if i := gameIndex(m.wantedGames, &pinned.Game); i >= 0 {
 			m.wantedGames = slices.Delete(m.wantedGames, i, i+1)
 		}
 		m.wantedGames = slices.Insert(m.wantedGames, 0, pinned.Game)
 		return
 	}
-	if ended := m.Pinned(); ended != nil {
-		m.printf("Pinned campaign %s can't be mined any more, unpinning it", ended.Name)
+	if pinned != nil && pinned.WaitsForRepeat() {
+		return
+	}
+	if pinned != nil {
+		m.printf("Pinned campaign %s can't be mined any more, unpinning it", pinned.Name)
 	} else {
 		m.Print("Pinned campaign is no longer available, unpinning it")
 	}

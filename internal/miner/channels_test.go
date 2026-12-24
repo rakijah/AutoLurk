@@ -202,3 +202,37 @@ func TestPreviousBadges(t *testing.T) {
 		t.Errorf("kept %v, want only %v", got, listed)
 	}
 }
+
+func TestPinnedRewardWaitsForNextRepeat(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(c *model.Campaign, d *model.Drop)
+		pinned bool
+		first  int64
+	}{
+		"in progress":       {func(_ *model.Campaign, d *model.Drop) { d.RewardStatus = model.RewardInProgress }, true, 5},
+		"done for today":    {func(*model.Campaign, *model.Drop) {}, true, 6},
+		"next time unknown": {func(_ *model.Campaign, d *model.Drop) { d.NextRepeatAt = time.Time{} }, true, 6},
+		"next repeat open":  {func(_ *model.Campaign, d *model.Drop) { d.NextRepeatAt = time.Now().Add(-time.Minute) }, true, 5},
+		"opens too late":    {func(_ *model.Campaign, d *model.Drop) { d.NextRepeatAt = d.EndsAt }, false, 6},
+		"claimed":           {func(_ *model.Campaign, d *model.Drop) { d.IsClaimed = true }, false, 6},
+		"ended":             {func(c *model.Campaign, _ *model.Drop) { c.EndsAt = time.Now().Add(-time.Minute) }, false, 6},
+		"ignored":           {func(c *model.Campaign, _ *model.Drop) { c.Settings().IgnoredCampaigns = []string{c.ID} }, false, 6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMiner(t)
+			testCampaign(t, m, "other", 6, false)
+			c := testCampaign(t, m, "pinned", 5, true)
+			m.Settings.PinnedCampaign = c.ID
+			d := c.Drops[0]
+			d.RewardStatus, d.NextRepeatAt = model.RewardWaiting, time.Now().Add(20*time.Hour)
+			tt.change(c, d)
+			m.updateWantedGames()
+			if got := m.Settings.PinnedCampaign != ""; got != tt.pinned {
+				t.Errorf("pinned = %v, want %v", got, tt.pinned)
+			}
+			if len(m.wantedGames) == 0 || m.wantedGames[0].ID != tt.first {
+				t.Errorf("wanted games = %v, want %d first", m.wantedGames, tt.first)
+			}
+		})
+	}
+}

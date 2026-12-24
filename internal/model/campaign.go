@@ -250,6 +250,14 @@ func (c *Campaign) CanFinish() bool {
 		slices.ContainsFunc(c.Drops, (*Drop).canFinish)
 }
 
+// WaitsForRepeat reports whether a reward is done for now and can be continued before it ends.
+func (c *Campaign) WaitsForRepeat() bool {
+	return c.Eligible() && c.Active() && slices.ContainsFunc(c.Drops, func(d *Drop) bool {
+		return d.RewardStatus == RewardWaiting && !d.RewardActive() && !d.IsClaimed && !d.IsIgnored() &&
+			d.NextRepeatAt.Before(d.EndsAt)
+	})
+}
+
 func (c *Campaign) CanEarnWithin(stamp time.Time) bool {
 	return c.Eligible() && c.valid && c.EndsAt.After(time.Now()) && c.StartsAt.Before(stamp) &&
 		slices.ContainsFunc(c.Drops, func(d *Drop) bool { return d.canEarnWithin(stamp) })
