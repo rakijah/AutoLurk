@@ -438,18 +438,33 @@ func (m *Miner) pollBadgeChannels(ctx context.Context) error {
 
 type channelProgressResponse struct {
 	Campaigns []struct {
-		ID           string `json:"id"`
-		RewardGroups []struct {
-			ID               string `json:"id"`
-			ProgressCriteria *struct {
-				IsAutoProgressable *bool `json:"isAutoProgressable"`
-				RepeatableConfig   *struct {
-					RepeatableTimes twitch.Int `json:"repeatableTimes"`
-				} `json:"repeatableConfig"`
-			} `json:"progressCriteria"`
-			Self *model.RewardProgress `json:"self"`
-		} `json:"rewardGroups"`
+		ID           string                `json:"id"`
+		RewardGroups []rewardGroupProgress `json:"rewardGroups"`
 	} `json:"channelDropCampaignsProgress"`
+}
+
+type rewardGroupProgress struct {
+	ID               string `json:"id"`
+	ProgressCriteria *struct {
+		IsAutoProgressable *bool `json:"isAutoProgressable"`
+		RepeatableConfig   *struct {
+			RepeatableTimes twitch.Int `json:"repeatableTimes"`
+		} `json:"repeatableConfig"`
+	} `json:"progressCriteria"`
+	Self *model.RewardProgress `json:"self"`
+}
+
+func (g rewardGroupProgress) autoProgressable() bool {
+	pc := g.ProgressCriteria
+	return pc == nil || pc.IsAutoProgressable == nil || *pc.IsAutoProgressable
+}
+
+// repeats is how many times, once per day, the minutes have to be watched; 0 if they aren't repeated.
+func (g rewardGroupProgress) repeats() int {
+	if pc := g.ProgressCriteria; pc != nil && pc.RepeatableConfig != nil {
+		return int(pc.RepeatableConfig.RepeatableTimes)
+	}
+	return 0
 }
 
 func (m *Miner) channelProgress(ctx context.Context, channelID int64) (channelProgressResponse, error) {
@@ -481,16 +496,9 @@ func (m *Miner) applyChannelProgress(ctx context.Context, channelID int64, watch
 			if d == nil {
 				continue
 			}
-			auto, repeats := true, 0
-			if pc := group.ProgressCriteria; pc != nil {
-				auto = pc.IsAutoProgressable == nil || *pc.IsAutoProgressable
-				if pc.RepeatableConfig != nil {
-					repeats = int(pc.RepeatableConfig.RepeatableTimes)
-				}
-			}
-			d.ApplyRewardProgress(group.Self, repeats)
+			d.ApplyRewardProgress(group.Self, group.repeats())
 			if !c.IsChannelBadge {
-				m.checkUncounted(d, uncountedPick(auto, group.Self), watched != nil && m.activeCampaign(watched) == c)
+				m.checkUncounted(d, uncountedPick(group.autoProgressable(), group.Self), watched != nil && m.activeCampaign(watched) == c)
 			}
 			m.noteRewardClaim(d)
 		}

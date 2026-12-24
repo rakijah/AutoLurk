@@ -430,7 +430,7 @@ func repeatsOf(d *model.Drop) *repeatsDTO {
 
 func attentionOf(m *miner.Miner) []attention {
 	var out []attention
-	for _, c := range m.Inventory() {
+	for _, c := range slices.Concat(m.Inventory(), m.WaitingBadges()) {
 		for _, d := range c.Drops {
 			status := dropStatusOf(d)
 			if status != dropClaimOnTwitch && (status != dropLinkToClaim || !canStillLink(d, m.Settings)) {

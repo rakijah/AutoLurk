@@ -23,6 +23,8 @@ type fakeIdle struct {
 	campaigns   map[int64]model.OwnedCampaign
 	status      map[int64]string
 	minutes     int
+	repeats     int
+	progressErr error
 	offline     bool
 	onStream    func()
 	recommended []string
@@ -54,10 +56,14 @@ func (f *fakeIdle) badges(_ context.Context, channelIDs []string) (ownedCampaign
 
 func (f *fakeIdle) progress(_ context.Context, channelID int64) (channelProgressResponse, error) {
 	var out channelProgressResponse
+	if f.progressErr != nil {
+		return out, f.progressErr
+	}
 	if status := f.status[channelID]; status != "" {
 		id := f.campaigns[channelID].ID
 		f.convert(map[string]any{"channelDropCampaignsProgress": []any{map[string]any{"id": id, "rewardGroups": []any{
-			map[string]any{"id": "group-" + id, "self": map[string]any{"status": status, "currentMinutesWatched": f.minutes}},
+			map[string]any{"id": "group-" + id, "self": map[string]any{"status": status, "currentMinutesWatched": f.minutes},
+				"progressCriteria": map[string]any{"repeatableConfig": map[string]any{"repeatableTimes": f.repeats}}},
 		}}}}, &out)
 	}
 	return out, nil
@@ -446,13 +452,10 @@ func TestIdleBadgeProgress(t *testing.T) {
 		if len(m.Settings.StartedBadges) != 0 {
 			t.Error("a badge without minutes counts as started")
 		}
-		for src.minutes < 29 {
+		for src.minutes < 27 {
 			src.minutes += 3
 			trackFor(t, m, idlePollInterval)
 			wantIdleChannel(t, m, 1)
-			if src.minutes >= 29 {
-				break
-			}
 		}
 		if len(m.Settings.StartedBadges) != 1 || m.Settings.StartedBadges[0].Channel.ID != 1 {
 			t.Errorf("started badges = %v", m.Settings.StartedBadges)
@@ -515,5 +518,121 @@ func TestIdleBadgeTurnedOff(t *testing.T) {
 		if m.state != Idle || m.idle.badge != nil {
 			t.Errorf("state = %v, badge = %v", m.state, m.idle.badge)
 		}
+	})
+}
+
+// watchToEnd watches the badge of channel 1 until all its minutes are done without Twitch giving it.
+func watchToEnd(t *testing.T, m *Miner, src *fakeIdle) {
+	t.Helper()
+	idleFor(t, m, idleDelay+time.Minute)
+	wantIdleChannel(t, m, 1)
+	src.status[1], src.minutes = "IN_PROGRESS", 27
+	trackFor(t, m, idlePollInterval)
+	wantIdleChannel(t, m, 1)
+	src.minutes = 30
+	trackFor(t, m, idlePollInterval+watchInterval)
+	wantIdleChannel(t, m, 0)
+}
+
+func countClaims(m *Miner) *int {
+	claims := 0
+	m.hooks.DropClaimed = func(*model.Drop) { claims++ }
+	return &claims
+}
+
+func TestIdleBadgeGivenLater(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		claims := countClaims(m)
+		watchToEnd(t, m, src)
+		if len(m.idle.waiting) != 1 || len(m.Settings.StartedBadges) != 1 {
+			t.Fatalf("waiting = %d, started = %d", len(m.idle.waiting), len(m.Settings.StartedBadges))
+		}
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
+
+		src.status[1] = "CLAIMABLE"
+		time.Sleep(rewardPollInterval)
+		m.pollWaitingBadges(t.Context())
+		if got := m.WaitingBadges(); len(got) != 1 || got[0].Drops[0].RewardStatus != model.RewardClaimable {
+			t.Errorf("waiting badges = %v, want the one to claim", got)
+		}
+		src.status[1] = "CLAIMED"
+		time.Sleep(rewardPollInterval)
+		m.pollWaitingBadges(t.Context())
+		m.pollWaitingBadges(t.Context())
+		if *claims != 1 || len(m.idle.waiting) != 0 || !m.earnedBadges["1"] {
+			t.Errorf("claims = %d, waiting = %d", *claims, len(m.idle.waiting))
+		}
+		wantIdleChannel(t, m, 2)
+	})
+}
+
+func TestIdleBadgeGivenWhileStopped(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		claims := countClaims(m)
+		watchToEnd(t, m, src)
+		m.idle.waiting = nil
+		clear(m.unclaimedRewards)
+		src.status[1] = "CLAIMED"
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
+		if *claims != 1 || len(m.Settings.StartedBadges) != 0 {
+			t.Errorf("claims = %d, started = %v", *claims, m.Settings.StartedBadges)
+		}
+	})
+}
+
+func TestIdleBadgeStallsWithoutAnswers(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		src.progressErr = errors.New("unavailable")
+		for end := time.Now().Add(20 * time.Minute); time.Now().Before(end) && m.watching != nil; {
+			time.Sleep(watchInterval)
+			_ = m.trackIdleBadge(t.Context())
+		}
+		wantIdleChannel(t, m, 0)
+		if !m.stalled[1].After(time.Now()) {
+			t.Error("the channel isn't skipped")
+		}
+	})
+}
+
+func TestIdleBadgeRepeats(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.repeats = 3
+		watchToEnd(t, m, src)
+		if m.earnedBadges["1"] || len(m.Settings.StartedBadges) != 1 {
+			t.Errorf("earned = %v, started = %v, want it continued another day", m.earnedBadges["1"], m.Settings.StartedBadges)
+		}
+		src.minutes = 0
+		if got := findIdle(t, m, src); got != 1 {
+			t.Errorf("channel = %d, want the next repeat on channel 1", got)
+		}
+	})
+}
+
+func TestIdleBadgeLeavesUnfinishable(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		c := src.campaigns[1]
+		c.EndAt = time.Now().Add(2 * time.Hour).Format(time.RFC3339)
+		long := badgeCampaign(t, "long").RewardGroups[0]
+		long.ProgressCriteria.Requirements.MinutesWatched = 600
+		c.RewardGroups = append(c.RewardGroups, long)
+		src.campaigns[1] = c
+		claims := countClaims(m)
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		src.status[1] = "IN_PROGRESS"
+		trackFor(t, m, idlePollInterval)
+		wantIdleChannel(t, m, 1)
+		src.status[1] = "CLAIMED"
+		trackFor(t, m, idlePollInterval+watchInterval)
+		wantIdleChannel(t, m, 0)
+		if *claims != 1 {
+			t.Errorf("claims = %d", *claims)
+		}
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
 	})
 }

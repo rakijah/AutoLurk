@@ -19,6 +19,8 @@ const (
 	// How long to wait after a search without a result.
 	idleSearchInterval = 30 * time.Minute
 	idlePollInterval   = 3 * time.Minute
+	// Twitch reports watched minutes a little late.
+	idleReportDelay = 5 * time.Minute
 )
 
 // idleBadge is a channel badge to earn while there is nothing else to watch.
@@ -47,6 +49,21 @@ func (b *idleBadge) watchedMinutes() int {
 	return minutes
 }
 
+// canStillFinish reports whether a drop is left that can be finished before it ends.
+func (b *idleBadge) canStillFinish() bool {
+	limit := time.Now().Add(-idleReportDelay)
+	return slices.ContainsFunc(b.campaign.Drops, func(d *model.Drop) bool {
+		return d.CanEarn(nil, false) && !limit.Add(time.Duration(d.RemainingMinutes())*time.Minute).After(d.EndsAt)
+	})
+}
+
+// isWaiting reports whether the minutes of a drop are watched, but Twitch hasn't given it yet.
+func (b *idleBadge) isWaiting() bool {
+	return slices.ContainsFunc(b.campaign.Drops, func(d *model.Drop) bool {
+		return d.RewardStatus == model.RewardEarned || d.RewardStatus == model.RewardClaimable
+	})
+}
+
 type idleState struct {
 	source idleSource
 	// since is when everything else ended, zero while there is something to do.
@@ -54,6 +71,8 @@ type idleState struct {
 	nextSearch time.Time
 	// badge is the one to watch, nil if there is none.
 	badge *idleBadge
+	// waiting are the badges no longer watched that Twitch hasn't given yet.
+	waiting []*idleBadge
 }
 
 // idleSource looks up what the search for an idle badge needs.
@@ -134,6 +153,7 @@ func (m *Miner) idleLoop(ctx context.Context) error {
 		if err := m.sleep(ctx, idleCheckInterval); err != nil {
 			return err
 		}
+		m.pollWaitingBadges(ctx)
 		if err := m.checkIdle(ctx); err != nil {
 			if canceled(ctx) {
 				return ctx.Err()
@@ -213,6 +233,11 @@ func (m *Miner) clearIdleBadge() {
 	if b := m.idle.badge; b != nil {
 		b.channel.Remove()
 		m.idle.badge = nil
+		if b.isWaiting() {
+			m.idle.waiting = append(slices.DeleteFunc(m.idle.waiting, func(w *idleBadge) bool {
+				return w.campaign.ID == b.campaign.ID
+			}), b)
+		}
 	}
 }
 
@@ -224,59 +249,100 @@ func (m *Miner) ApplyIdleSettings() {
 	}
 }
 
-// trackIdleBadge updates the progress of the watched idle badge and stops watching once it is earned, has ended or
-// doesn't progress.
+// trackIdleBadge updates the progress of the watched idle badge and stops watching once there is nothing left to earn
+// or it doesn't progress.
 func (m *Miner) trackIdleBadge(ctx context.Context) error {
 	b := m.idle.badge
 	if b == nil || time.Since(b.polledAt) < idlePollInterval {
 		return nil
 	}
-	b.polledAt = time.Now()
-	progress, err := m.idle.source.progress(ctx, b.channel.ID)
-	if err != nil {
-		return err
+	err := m.pollIdleBadge(ctx, b)
+	if canceled(ctx) {
+		return ctx.Err()
 	}
 	if m.idle.badge != b {
-		return nil
+		return err
 	}
-	progress.applyTo(b.campaign)
-	for _, d := range b.campaign.Drops {
-		m.noteRewardClaim(d)
-	}
-	m.displayDrop(b.drop(), false)
-	if minutes := b.watchedMinutes(); minutes > b.minutes {
-		b.minutes = minutes
-		b.progressAt = time.Now()
-	}
-	switch {
-	case b.campaign.Finished():
-		m.finishIdleBadge(b)
-	case !b.campaign.Active():
-		m.stopIdleBadge()
-	case time.Since(b.progressAt) >= m.Settings.StallTimeout()+idlePollInterval:
-		if !b.campaign.CanEarn(nil, false) {
-			// All minutes are watched, Twitch just hasn't given the badge yet.
-			m.finishIdleBadge(b)
-			return nil
+	if err == nil {
+		m.displayDrop(b.drop(), false)
+		if minutes := b.watchedMinutes(); minutes > b.minutes {
+			b.minutes = minutes
+			b.progressAt = time.Now()
 		}
-		m.printf("No badge progress on %s, looking for another channel", b.channel.Name())
-		m.stalled[b.channel.ID] = time.Now().Add(stallSkip)
-		m.stopIdleBadge()
-	case b.minutes > 0:
-		if m.Settings.AddStartedBadge(settings.StartedBadge{
+		if b.minutes > 0 && m.Settings.AddStartedBadge(settings.StartedBadge{
 			CampaignID: b.campaign.ID, Channel: m.Entry(b.user), EndsAt: b.campaign.EndsAt,
 		}) {
 			m.channelsChanged()
 		}
 	}
+	switch {
+	case b.campaign.Finished():
+		m.finishIdleBadge(b.campaign)
+		m.stopIdleBadge()
+	case !b.canStillFinish():
+		m.stopIdleBadge()
+	case time.Since(b.progressAt) >= m.Settings.StallTimeout()+idlePollInterval:
+		m.printf("No badge progress on %s, looking for another channel", b.channel.Name())
+		m.stalled[b.channel.ID] = time.Now().Add(stallSkip)
+		m.stopIdleBadge()
+	}
+	return err
+}
+
+// pollIdleBadge applies the progress Twitch reports and reports earned badges.
+func (m *Miner) pollIdleBadge(ctx context.Context, b *idleBadge) error {
+	b.polledAt = time.Now()
+	progress, err := m.idle.source.progress(ctx, int64(b.user.ID))
+	if err != nil {
+		return err
+	}
+	progress.applyTo(b.campaign)
+	for _, d := range b.campaign.Drops {
+		m.noteRewardClaim(d)
+	}
 	return nil
 }
 
-func (m *Miner) finishIdleBadge(b *idleBadge) {
-	m.earnedBadges[b.campaign.ID] = true
-	m.Settings.RemoveStartedBadge(b.campaign.ID)
+// pollWaitingBadges checks whether Twitch has given the badges whose minutes are watched.
+func (m *Miner) pollWaitingBadges(ctx context.Context) {
+	if m.Settings.Paused {
+		return
+	}
+	for _, b := range slices.Clone(m.idle.waiting) {
+		if time.Since(b.polledAt) < rewardPollInterval {
+			continue
+		}
+		err := m.pollIdleBadge(ctx, b)
+		if canceled(ctx) {
+			return
+		}
+		if err != nil {
+			m.logf("Badge progress check failed for channel: %s\n%v", b.channel.Name(), err)
+		}
+		if b.campaign.Finished() {
+			m.finishIdleBadge(b.campaign)
+		}
+		if !b.campaign.Active() || !b.isWaiting() {
+			m.idle.waiting = slices.DeleteFunc(m.idle.waiting, func(w *idleBadge) bool { return w == b })
+		}
+	}
+}
+
+// WaitingBadges are the badges earned while idle that Twitch hasn't given yet. Call it within View.
+func (m *Miner) WaitingBadges() []*model.Campaign {
+	var out []*model.Campaign
+	for _, b := range m.idle.waiting {
+		if m.campaigns[b.campaign.ID] == nil {
+			out = append(out, b.campaign)
+		}
+	}
+	return out
+}
+
+func (m *Miner) finishIdleBadge(c *model.Campaign) {
+	m.earnedBadges[c.ID] = true
+	m.Settings.RemoveStartedBadge(c.ID)
 	m.channelsChanged()
-	m.stopIdleBadge()
 }
 
 func (m *Miner) stopIdleBadge() {
@@ -434,6 +500,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 			}
 			progress.applyTo(c)
 			if c.Finished() {
+				m.noteStartedBadge(c)
 				m.earnedBadges[c.ID] = true
 			}
 			if c.CanFinish() {
@@ -444,6 +511,18 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 	return nil, nil
 }
 
+// noteStartedBadge reports a badge that Twitch gave after it was last watched.
+func (m *Miner) noteStartedBadge(c *model.Campaign) {
+	if !slices.ContainsFunc(m.Settings.StartedBadges, func(b settings.StartedBadge) bool { return b.CampaignID == c.ID }) {
+		return
+	}
+	for _, d := range c.Drops {
+		m.unclaimedRewards[d.ID] = true
+		m.noteRewardClaim(d)
+	}
+	m.finishIdleBadge(c)
+}
+
 // applyTo applies the progress to the drops of a channel badge.
 func (r channelProgressResponse) applyTo(c *model.Campaign) {
 	for _, data := range r.Campaigns {
@@ -452,7 +531,7 @@ func (r channelProgressResponse) applyTo(c *model.Campaign) {
 		}
 		for _, group := range data.RewardGroups {
 			if d := c.Drop(group.ID); d != nil {
-				d.ApplyRewardProgress(group.Self, 0)
+				d.ApplyRewardProgress(group.Self, group.repeats())
 			}
 		}
 	}
