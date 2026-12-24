@@ -248,10 +248,13 @@ func (m *Miner) getStreamURL(ctx context.Context, ch *model.Channel, stream *mod
 	tw := m.tw
 	var resp *twitch.Response
 	if err := m.unlocked(ctx, func() (err error) {
-		resp, err = tw.Get(ctx, playlist)
+		resp, err = tw.Try(ctx, http.MethodGet, playlist, false)
 		return err
 	}); err != nil {
 		return "", err
+	}
+	if resp.Status >= 500 {
+		return "", fmt.Errorf("the playlist server answered %d", resp.Status)
 	}
 	if message, ok := parseError(resp.Body); ok {
 		m.logf("Stream URL get error: %q", message)
@@ -287,16 +290,23 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 	if err != nil || streamURL == "" {
 		return false, err
 	}
+	if ok, err := m.requestStream(ctx, streamURL); err != nil || !ok {
+		// The URL may have expired.
+		stream.StreamURL = ""
+		return false, err
+	}
+	if err := m.sendMinuteWatched(ctx, ch); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// requestStream requests the stream and its chunks once, so that a dead server doesn't hold up the watch loop.
+func (m *Miner) requestStream(ctx context.Context, streamURL string) (bool, error) {
 	tw := m.tw
 	var resp *twitch.Response
 	if err := m.unlocked(ctx, func() (err error) {
-		resp, err = tw.Send(ctx, func() (*http.Request, error) {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
-			if err == nil {
-				req.Close = true
-			}
-			return req, err
-		}, time.Time{})
+		resp, err = tw.Try(ctx, http.MethodGet, streamURL, true)
 		return err
 	}); err != nil {
 		return false, err
@@ -320,9 +330,7 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 	for _, chunkURL := range chunkURLs {
 		var head *twitch.Response
 		if err := m.unlocked(ctx, func() (err error) {
-			head, err = tw.Send(ctx, func() (*http.Request, error) {
-				return http.NewRequestWithContext(ctx, http.MethodHead, chunkURL, nil)
-			}, time.Time{})
+			head, err = tw.Try(ctx, http.MethodHead, chunkURL, false)
 			return err
 		}); err != nil {
 			return false, err
@@ -330,9 +338,6 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 		if head.Status != http.StatusOK {
 			return false, nil
 		}
-	}
-	if err := m.sendMinuteWatched(ctx, ch); err != nil {
-		return false, err
 	}
 	return true, nil
 }
