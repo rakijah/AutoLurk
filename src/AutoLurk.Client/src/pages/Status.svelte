@@ -18,10 +18,12 @@
   let history = $state.raw<ClaimedDrop[] | null>(null);
   let settings = $state.raw<Settings | null>(null);
   let showAll = $state(false);
-  let error = $state('');
+  let historyError = $state('');
+  let settingsError = $state('');
 
   const historyRevision = $derived(status.historyRevision);
   const inventoryRevision = $derived(status.inventoryRevision);
+  const error = $derived(historyError || settingsError);
   const progress = $derived(status.progress);
   const priorityOnly = $derived(settings?.priorityMode === 'priorityOnly');
   const listEmpty = $derived(priorityOnly && settings?.priority.length === 0);
@@ -33,16 +35,22 @@
   $effect(() => {
     void historyRevision;
     get<ClaimedDrop[]>('history').then(
-      (drops) => (history = drops),
-      (e) => (error = errorText(e)),
+      (drops) => {
+        history = drops;
+        historyError = '';
+      },
+      (e) => (historyError = errorText(e)),
     );
   });
 
   $effect(() => {
     void inventoryRevision;
     get<{ settings: Settings }>('settings').then(
-      (result) => (settings = result.settings),
-      (e) => (error = errorText(e)),
+      (result) => {
+        settings = result.settings;
+        settingsError = '';
+      },
+      (e) => (settingsError = errorText(e)),
     );
   });
 

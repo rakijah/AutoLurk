@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format is based on 
 
 - "Mine channel badges while idle" looks for live channels with a watch badge while there is nothing else to watch, filtered by category, language and stream tags
 
+### Fixed
+
+- A stream server that doesn't answer no longer stops AutoLurk from watching other channels
+- A watch streak is still earned when the stream was only interrupted for a short time
+- A failed lookup on Twitch no longer counts as the channel going offline, which stopped watching it and lost its watch streak
+- Progress on one drop no longer changes the minutes of claimed drops and of drops that can't be earned yet
+- "Only use channels that list the drop" no longer interrupts campaigns that only one channel can earn
+- Just Chatting drops are mined when there is also a sitewide reward
+- Live updates from Twitch wait before reconnecting when the connection is closed right away
+- Channel badges stay available when Twitch fails to answer during a campaign update
+- Pausing no longer counts another minute on the drop that was watched
+- A pinned reward watched on several days stays pinned while it waits for the next day
+- Error messages on the status and campaigns pages disappear once loading works again
+- Saving a setting on a page opened earlier no longer undoes changes to the channel points list
+
 ## [2.1.0] - 2026-12-24
 
 ### Added

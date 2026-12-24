@@ -762,10 +762,23 @@ func (m *Miner) fetchChannelBadges(ctx context.Context) ([]*model.Campaign, erro
 		}
 		m.logf("%v", err)
 		m.printf("Channel badges unavailable: %v", err)
-		return nil, nil
+		return m.previousBadges(), nil
 	}
 	m.removeEndedBadgeChannels(time.Now())
 	return campaigns, nil
+}
+
+// previousBadges returns the known badges of the channels still listed.
+func (m *Miner) previousBadges() []*model.Campaign {
+	var out []*model.Campaign
+	for _, c := range m.inventory {
+		if c.IsChannelBadge && slices.ContainsFunc(m.Settings.BadgeChannels, func(e settings.ChannelEntry) bool {
+			return slices.ContainsFunc(c.AllowedChannels, func(ch *model.Channel) bool { return ch.ID == e.ID })
+		}) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // removeEndedBadgeChannels removes the channels whose seen badges all ended. Channels without a seen badge stay.

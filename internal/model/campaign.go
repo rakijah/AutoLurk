@@ -220,13 +220,6 @@ func (c *Campaign) preconditionsChain() map[string]bool {
 	return out
 }
 
-// UpdateRealMinutes adds delta to the minutes of every drop.
-func (c *Campaign) UpdateRealMinutes(delta int) {
-	for _, d := range c.Drops {
-		d.updateRealMinutes(delta)
-	}
-}
-
 // Allows reports whether the campaign can be earned on the channel by its channel list.
 func (c *Campaign) Allows(ch *Channel) bool {
 	return len(c.AllowedChannels) == 0 || slices.ContainsFunc(c.AllowedChannels, ch.Is)
@@ -255,6 +248,14 @@ func (c *Campaign) CanFinish() bool {
 	now := time.Now()
 	return c.Eligible() && c.valid && !c.StartsAt.After(now) && c.EndsAt.After(now) &&
 		slices.ContainsFunc(c.Drops, (*Drop).canFinish)
+}
+
+// WaitsForRepeat reports whether a reward is done for now and can be continued before it ends.
+func (c *Campaign) WaitsForRepeat() bool {
+	return c.Eligible() && c.Active() && slices.ContainsFunc(c.Drops, func(d *Drop) bool {
+		return d.RewardStatus == RewardWaiting && !d.RewardActive() && !d.IsClaimed && !d.IsIgnored() &&
+			d.NextRepeatAt.Before(d.EndsAt)
+	})
 }
 
 func (c *Campaign) CanEarnWithin(stamp time.Time) bool {

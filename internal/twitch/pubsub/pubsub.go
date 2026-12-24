@@ -24,6 +24,8 @@ const (
 	pingInterval  = 3 * time.Minute
 	pingTimeout   = 10 * time.Second
 	readLimit     = 1 << 20
+	// A connection that ends sooner counts as a failed one.
+	stableAfter = 30 * time.Second
 )
 
 const (
@@ -65,6 +67,7 @@ type Status struct {
 
 // Pool spreads topics over up to MaxWebsockets websockets. It is safe for concurrent use.
 type Pool struct {
+	url       string
 	auth      Auth
 	userAgent string
 	logf      func(format string, args ...any)
@@ -75,7 +78,7 @@ type Pool struct {
 }
 
 func NewPool(auth Auth, userAgent string, logf func(format string, args ...any)) *Pool {
-	return &Pool{auth: auth, userAgent: userAgent, logf: logf}
+	return &Pool{url: pubsubURL, auth: auth, userAgent: userAgent, logf: logf}
 }
 
 // Statuses describes the websockets in order.
@@ -251,7 +254,6 @@ type socket struct {
 }
 
 func newSocket(p *Pool, index int) *socket {
-	now := time.Now()
 	return &socket{
 		pool:      p,
 		index:     index,
@@ -260,8 +262,6 @@ func newSocket(p *Pool, index int) *socket {
 		connected: make(chan struct{}),
 		wake:      make(chan struct{}, 1),
 		submitted: map[string]bool{},
-		nextPing:  now,
-		maxPong:   now.Add(pingTimeout),
 	}
 }
 
@@ -377,7 +377,7 @@ func (s *socket) run(ctx context.Context) {
 			return
 		}
 		dialCtx, cancel := context.WithTimeout(ctx, twitch.RequestTimeout)
-		conn, resp, err := websocket.Dial(dialCtx, pubsubURL, &websocket.DialOptions{
+		conn, resp, err := websocket.Dial(dialCtx, s.pool.url, &websocket.DialOptions{
 			HTTPHeader: http.Header{"User-Agent": {s.pool.userAgent}},
 		})
 		cancel()
@@ -390,10 +390,16 @@ func (s *socket) run(ctx context.Context) {
 			}
 			continue
 		}
-		delay.steps = 0
+		connectedAt := time.Now()
 		s.handle(ctx, conn)
-		if ctx.Err() == nil {
-			s.setStatus("Reconnecting...")
+		if ctx.Err() != nil {
+			return
+		}
+		s.setStatus("Reconnecting...")
+		if time.Since(connectedAt) >= stableAfter {
+			delay.steps = 0
+		} else if sleep(ctx, delay.next()) != nil {
+			return
 		}
 	}
 }
@@ -409,6 +415,7 @@ type message struct {
 
 func (s *socket) handle(ctx context.Context, conn *websocket.Conn) {
 	conn.SetReadLimit(readLimit)
+	s.nextPing = time.Now()
 	s.pool.mu.Lock()
 	s.reconnect = false
 	s.isUp = true
@@ -519,14 +526,9 @@ func (s *socket) ping(ctx context.Context, conn *websocket.Conn) error {
 		return send(ctx, conn, map[string]any{"type": "PING"})
 	}
 	if !now.Before(s.maxPong) {
-		s.requestReconnect()
+		s.reconnect = true
 	}
 	return nil
-}
-
-func (s *socket) requestReconnect() {
-	s.nextPing = time.Now()
-	s.reconnect = true
 }
 
 func (s *socket) syncTopics(ctx context.Context, conn *websocket.Conn) error {
@@ -600,11 +602,11 @@ func (s *socket) receive(m message) {
 	case "PONG":
 		s.maxPong = s.nextPing
 	case "RECONNECT":
-		s.requestReconnect()
+		s.reconnect = true
 	case "RESPONSE":
 		if m.Error == "ERR_BADAUTH" {
 			s.pool.auth.Expire("Login rejected by Twitch")
-			s.requestReconnect()
+			s.reconnect = true
 		}
 	}
 }

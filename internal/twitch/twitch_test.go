@@ -2,6 +2,9 @@ package twitch
 
 import (
 	"encoding/json/v2"
+	"errors"
+	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -127,4 +130,28 @@ func TestClosedAuthKeepsNewLogin(t *testing.T) {
 			t.Error("the closed run cleared the new login")
 		}
 	})
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAnonymousGQLAnswers(t *testing.T) {
+	for body, ok := range map[string]bool{
+		`[{"data":{}},{"data":{}}]`:       true,
+		`[{"data":{}}]`:                   false,
+		`{"error":"service unavailable"}`: false,
+		``:                                false,
+		`[{`:                              false,
+	} {
+		c := NewClient(AndroidApp, NewLogin(), &SessionStore{}, func(string) {})
+		c.anon.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		items, err := c.AnonymousGQL(t.Context(), GetStreamInfo, GetStreamInfo)
+		if _, isGQL := errors.AsType[*GQLError](err); isGQL == ok || ok && len(items) != 2 {
+			t.Errorf("%q: %d items, %v", body, len(items), err)
+		}
+		c.Close()
+	}
 }

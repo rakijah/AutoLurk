@@ -29,16 +29,39 @@ func streamOp(ch *model.Channel) twitch.Op {
 	return twitch.GetStreamInfo.With(twitch.Vars{"channel": ch.Login})
 }
 
-// streamUsers collects the users of GetStreamInfo responses by ID.
-func streamUsers(responses []jsontext.Value) map[int64]model.StreamUser {
-	users := map[int64]model.StreamUser{}
-	for _, r := range responses {
-		data, ok := twitch.Data[struct {
+// readStreamUser reads a GetStreamInfo response. The user is nil if Twitch doesn't know the channel;
+// ok is false if Twitch failed to answer.
+func readStreamUser(response jsontext.Value) (user *model.StreamUser, ok bool) {
+	var r struct {
+		Data *struct {
 			User *model.StreamUser `json:"user"`
-		}](r)
-		if ok && data.User != nil {
-			users[int64(data.User.ID)] = *data.User
+		} `json:"data"`
+		Errors []jsontext.Value `json:"errors"`
+	}
+	if json.Unmarshal(response, &r) != nil || r.Data == nil {
+		return nil, false
+	}
+	user = r.Data.User
+	if len(r.Errors) > 0 && (user == nil || user.Stream == nil) {
+		return nil, false
+	}
+	return user, true
+}
+
+// streamUsers returns the users of the GetStreamInfo responses by channel ID, leaving out channels
+// Twitch failed to answer for. There is one response per channel.
+func streamUsers(channels []*model.Channel, responses []jsontext.Value) map[int64]*model.StreamUser {
+	users := map[int64]*model.StreamUser{}
+	for i, r := range responses {
+		user, ok := readStreamUser(r)
+		if !ok {
+			continue
 		}
+		if user != nil && int64(user.ID) != channels[i].ID {
+			// The login belongs to someone else now.
+			user = nil
+		}
+		users[channels[i].ID] = user
 	}
 	return users
 }
@@ -68,26 +91,36 @@ func (m *Miner) newStream(user model.StreamUser) *model.LiveStream {
 }
 
 // applyStatus applies a GetStreamInfo user to the channel; nil means Twitch doesn't know the channel.
-func (m *Miner) applyStatus(ch *model.Channel, user *model.StreamUser) {
+func (m *Miner) applyStatus(ch *model.Channel, user *model.StreamUser, availableDrops map[int64][]string) {
 	if user == nil {
 		ch.Stream = nil
 	} else {
 		m.setAvatar(ch.Login, user.ProfileImageURL)
-		m.externalUpdate(ch, *user, nil)
+		m.externalUpdate(ch, *user, availableDrops)
 	}
 	ch.StatusChecked = true
 }
 
-func (m *Miner) externalUpdate(ch *model.Channel, user model.StreamUser, availableDrops []string) {
+// externalUpdate sets the stream of the channel. availableDrops has the campaigns per looked up channel.
+func (m *Miner) externalUpdate(ch *model.Channel, user model.StreamUser, availableDrops map[int64][]string) {
 	if user.Stream == nil {
 		ch.Stream = nil
 		return
 	}
 	stream := m.newStream(user)
 	if !stream.DropsEnabled {
-		stream.DropsEnabled = m.checkDropsEnabled(ch, availableDrops)
+		if ids, ok := availableDrops[ch.ID]; ok {
+			stream.DropsEnabled = m.checkDropsEnabled(ch, ids)
+		} else {
+			stream.DropsEnabled = keepsDrops(ch.Stream, stream)
+		}
 	}
 	ch.Stream = stream
+}
+
+// keepsDrops reports whether the stream had drops at the last check and still has the same game.
+func keepsDrops(before, after *model.LiveStream) bool {
+	return before != nil && before.DropsEnabled && before.BroadcastID == after.BroadcastID && keyOf(before.Game) == keyOf(after.Game)
 }
 
 func (m *Miner) checkDropsEnabled(ch *model.Channel, campaignIDs []string) bool {
@@ -108,20 +141,20 @@ func (m *Miner) getStream(ctx context.Context, ch *model.Channel) (*model.LiveSt
 		}
 		return nil, fmt.Errorf("channel: %s: %w", ch.Login, err)
 	}
-	data, _ := twitch.Data[struct {
-		User *model.StreamUser `json:"user"`
-	}](r)
-	if data.User == nil {
+	user, ok := readStreamUser(r)
+	if !ok {
+		return nil, fmt.Errorf("channel: %s: %w", ch.Login, &twitch.GQLError{Message: "Twitch didn't return the stream"})
+	}
+	if user == nil {
 		return nil, nil
 	}
-	user := *data.User
 	if ch.DisplayName == "" {
 		ch.DisplayName = user.DisplayName
 	}
 	if user.Stream == nil {
 		return nil, nil
 	}
-	stream := m.newStream(user)
+	stream := m.newStream(*user)
 	if !stream.DropsEnabled {
 		available, err := m.anonGQL1(ctx, twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(ch.ID)}))
 		if err != nil {
@@ -248,10 +281,13 @@ func (m *Miner) getStreamURL(ctx context.Context, ch *model.Channel, stream *mod
 	tw := m.tw
 	var resp *twitch.Response
 	if err := m.unlocked(ctx, func() (err error) {
-		resp, err = tw.Get(ctx, playlist)
+		resp, err = tw.Try(ctx, http.MethodGet, playlist, false)
 		return err
 	}); err != nil {
 		return "", err
+	}
+	if resp.Status >= 500 {
+		return "", fmt.Errorf("the playlist server answered %d", resp.Status)
 	}
 	if message, ok := parseError(resp.Body); ok {
 		m.logf("Stream URL get error: %q", message)
@@ -287,16 +323,23 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 	if err != nil || streamURL == "" {
 		return false, err
 	}
+	if ok, err := m.requestStream(ctx, streamURL); err != nil || !ok {
+		// The URL may have expired.
+		stream.StreamURL = ""
+		return false, err
+	}
+	if err := m.sendMinuteWatched(ctx, ch); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// requestStream requests the stream and its chunks once, so that a dead server doesn't hold up the watch loop.
+func (m *Miner) requestStream(ctx context.Context, streamURL string) (bool, error) {
 	tw := m.tw
 	var resp *twitch.Response
 	if err := m.unlocked(ctx, func() (err error) {
-		resp, err = tw.Send(ctx, func() (*http.Request, error) {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
-			if err == nil {
-				req.Close = true
-			}
-			return req, err
-		}, time.Time{})
+		resp, err = tw.Try(ctx, http.MethodGet, streamURL, true)
 		return err
 	}); err != nil {
 		return false, err
@@ -320,9 +363,7 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 	for _, chunkURL := range chunkURLs {
 		var head *twitch.Response
 		if err := m.unlocked(ctx, func() (err error) {
-			head, err = tw.Send(ctx, func() (*http.Request, error) {
-				return http.NewRequestWithContext(ctx, http.MethodHead, chunkURL, nil)
-			}, time.Time{})
+			head, err = tw.Try(ctx, http.MethodHead, chunkURL, false)
 			return err
 		}); err != nil {
 			return false, err
@@ -330,9 +371,6 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 		if head.Status != http.StatusOK {
 			return false, nil
 		}
-	}
-	if err := m.sendMinuteWatched(ctx, ch); err != nil {
-		return false, err
 	}
 	return true, nil
 }
@@ -444,17 +482,19 @@ func (m *Miner) fetchChannels(ctx context.Context) error {
 	}
 	var failure error
 	for _, g := range noACL {
-		live, err := m.getLiveStreams(ctx, g, !m.isRewardGame(g))
-		if err != nil {
-			if canceled(ctx) {
-				return ctx.Err()
+		for _, dropsOnly := range m.searchFilters(g) {
+			live, err := m.getLiveStreams(ctx, g, dropsOnly)
+			if err != nil {
+				if canceled(ctx) {
+					return ctx.Err()
+				}
+				m.logf("Channels unavailable: %v", err)
+				failure = err
+				continue
 			}
-			m.logf("Channels unavailable: %v", err)
-			failure = err
-			continue
-		}
-		for _, ch := range live {
-			found.add(ch)
+			for _, ch := range live {
+				found.add(ch)
+			}
 		}
 	}
 	if failure != nil && !slices.ContainsFunc(found.order, (*model.Channel).Online) {
@@ -489,11 +529,15 @@ func (m *Miner) fetchChannels(ctx context.Context) error {
 			if c := compareDesc(a.ACLBased, b.ACLBased); c != 0 {
 				return c
 			}
+			if c := compareDesc(a.DropsEnabled(), b.DropsEnabled()); c != 0 {
+				return c
+			}
 			return viewersOr(b, -1) - viewersOr(a, -1)
 		})
 		ordered = append(ordered, group[:min(len(group), channelsPerGame)]...)
 	}
 	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return viewersOr(b, -1) - viewersOr(a, -1) })
+	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return compareDesc(a.DropsEnabled(), b.DropsEnabled()) })
 	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return compareDesc(a.ACLBased, b.ACLBased) })
 	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return cmpInt(m.priority(a), m.priority(b)) })
 	for _, ch := range found.order {
@@ -529,8 +573,18 @@ func cmpInt(a, b int) int {
 	}
 }
 
-func (m *Miner) isRewardGame(g model.Game) bool {
-	return slices.ContainsFunc(m.inventory, func(c *model.Campaign) bool { return c.IsReward && c.Game.ID == g.ID })
+// searchFilters returns whether to search the game for channels with drops only. Rewards are earned on any channel,
+// so a game with drops and a reward is searched both ways, channels with drops first.
+func (m *Miner) searchFilters(g model.Game) []bool {
+	var filters []bool
+	for _, reward := range []bool{false, true} {
+		if slices.ContainsFunc(m.inventory, func(c *model.Campaign) bool {
+			return c.IsReward == reward && c.Game.ID == g.ID && len(c.AllowedChannels) == 0 && c.CanFinish()
+		}) {
+			filters = append(filters, !reward)
+		}
+	}
+	return filters
 }
 
 type gameDirectoryData struct {
@@ -593,37 +647,51 @@ func (m *Miner) bulkCheckOnline(ctx context.Context, channels []*model.Channel) 
 	if err != nil {
 		return err
 	}
-	streams := streamUsers(responses)
-	availableDrops := map[int64][]string{}
-	if m.Settings.AvailableDropsCheck {
-		var ops []twitch.Op
-		for id, user := range streams {
-			if user.Stream != nil {
-				ops = append(ops, twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(id)}))
-			}
+	streams := streamUsers(channels, responses)
+	var ids []int64
+	for id, user := range streams {
+		if user != nil && user.Stream != nil {
+			ids = append(ids, id)
 		}
-		if len(ops) > 0 {
-			responses, err := m.anonGQL(ctx, ops...)
-			if err != nil {
-				return err
-			}
-			for _, r := range responses {
-				if data, ok := twitch.Data[availableDropsData](r); ok && data.Channel != nil {
-					availableDrops[int64(data.Channel.ID)] = data.campaignIDs()
-				}
-			}
-		}
+	}
+	availableDrops, err := m.lookUpDrops(ctx, ids)
+	if err != nil {
+		return err
 	}
 	m.applyStreams(channels, streams, availableDrops)
 	return nil
 }
 
-func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]model.StreamUser, availableDrops map[int64][]string) {
+// lookUpDrops returns the campaigns Twitch lists per channel, if only channels that list a drop are used.
+func (m *Miner) lookUpDrops(ctx context.Context, ids []int64) (map[int64][]string, error) {
+	if !m.Settings.AvailableDropsCheck || len(ids) == 0 {
+		return nil, nil
+	}
+	ops := make([]twitch.Op, len(ids))
+	for i, id := range ids {
+		ops[i] = twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(id)})
+	}
+	responses, err := m.anonGQL(ctx, ops...)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	for _, r := range responses {
+		if data, ok := twitch.Data[availableDropsData](r); ok && data.Channel != nil {
+			out[int64(data.Channel.ID)] = data.campaignIDs()
+		}
+	}
+	return out, nil
+}
+
+func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]*model.StreamUser, availableDrops map[int64][]string) {
 	for _, ch := range channels {
-		if user, ok := streams[ch.ID]; ok {
-			m.externalUpdate(ch, user, availableDrops[ch.ID])
-		} else {
+		switch user, ok := streams[ch.ID]; {
+		case !ok:
+		case user == nil:
 			ch.Stream = nil
+		default:
+			m.externalUpdate(ch, *user, availableDrops)
 		}
 	}
 }
@@ -661,7 +729,7 @@ func (m *Miner) singleChannelLoop(ctx context.Context) error {
 
 // pollSingleChannels checks the channels of campaigns that only one channel can earn.
 func (m *Miner) pollSingleChannels(ctx context.Context) error {
-	var order []int64
+	var order []*model.Channel
 	groups := map[int64][]*model.Channel{}
 	for _, c := range m.inventory {
 		if len(c.AllowedChannels) != 1 || !c.Active() || c.Finished() {
@@ -669,7 +737,7 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		}
 		ch := c.AllowedChannels[0]
 		if _, ok := groups[ch.ID]; !ok {
-			order = append(order, ch.ID)
+			order = append(order, ch)
 		}
 		groups[ch.ID] = append(groups[ch.ID], ch)
 	}
@@ -677,8 +745,8 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		return nil
 	}
 	ops := make([]twitch.Op, len(order))
-	for i, id := range order {
-		ops[i] = streamOp(groups[id][0])
+	for i, ch := range order {
+		ops[i] = streamOp(ch)
 	}
 	responses, err := m.anonGQL(ctx, ops...)
 	if err != nil {
@@ -688,14 +756,25 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		m.logf("Channel status check failed: %v", err)
 		return nil
 	}
-	users := streamUsers(responses)
-	for _, id := range order {
-		var data *model.StreamUser
-		if user, ok := users[id]; ok {
-			data = &user
+	users := streamUsers(order, responses)
+	var unchecked []int64
+	for id, user := range users {
+		if user != nil && user.Stream != nil && slices.ContainsFunc(groups[id], func(ch *model.Channel) bool {
+			return !keepsDrops(ch.Stream, m.newStream(*user))
+		}) {
+			unchecked = append(unchecked, id)
 		}
+	}
+	availableDrops, err := m.lookUpDrops(ctx, unchecked)
+	if err != nil {
+		if canceled(ctx) {
+			return ctx.Err()
+		}
+		m.logf("Available drops check failed: %v", err)
+	}
+	for id, user := range users {
 		for _, ch := range groups[id] {
-			m.applyStatus(ch, data)
+			m.applyStatus(ch, user, availableDrops)
 		}
 	}
 	return nil

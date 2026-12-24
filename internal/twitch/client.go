@@ -207,9 +207,14 @@ func (c *Client) attempt(ctx context.Context, req *http.Request) (*Response, err
 	return &Response{Status: resp.StatusCode, Body: body}, nil
 }
 
-// Get sends an authenticated-client GET request, see Send.
-func (c *Client) Get(ctx context.Context, rawURL string) (*Response, error) {
-	return c.Send(ctx, func() (*http.Request, error) { return http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil) }, time.Time{})
+// Try sends an authenticated-client request once.
+func (c *Client) Try(ctx context.Context, method, rawURL string, closeAfter bool) (*Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Close = closeAfter
+	return c.attempt(ctx, req)
 }
 
 func (c *Client) anonRequest(ctx context.Context, method, rawURL string, body io.Reader) (*http.Request, error) {
@@ -334,15 +339,8 @@ func (c *Client) AnonymousGQL(ctx context.Context, ops ...Op) ([]jsontext.Value,
 	if err != nil {
 		return nil, err
 	}
-	data = bytes.TrimSpace(data)
-	if len(data) > 0 && data[0] != '[' {
-		if !jsontext.Value(data).IsValid() {
-			return nil, gqlErrorf("Invalid anonymous GQL response")
-		}
-		return nil, nil
-	}
 	var items []jsontext.Value
-	if err := json.Unmarshal(data, &items); err != nil {
+	if err := json.Unmarshal(data, &items); err != nil || len(items) != len(ops) {
 		return nil, gqlErrorf("Invalid anonymous GQL response")
 	}
 	return items, nil
