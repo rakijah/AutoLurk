@@ -70,6 +70,42 @@ func TestSaveUsesCamelCase(t *testing.T) {
 	}
 }
 
+func TestIdleBadgesNormalize(t *testing.T) {
+	b := IdleBadges{
+		Languages:  []string{"de", "EN", "xx", "DE", " zh_hk "},
+		Tags:       []string{"#Vtuber", "vtuber", " ", "Cozy Stream", "a", "b", "c", "d"},
+		Categories: []string{" Art ", "Just Chatting", "art", ""},
+	}
+	b.Normalize()
+	if got := strings.Join(b.Languages, ","); got != "DE,EN,ZH_HK" {
+		t.Errorf("languages = %s", got)
+	}
+	if got := strings.Join(b.Tags, ","); got != "Vtuber,CozyStream,a,b,c" {
+		t.Errorf("tags = %s", got)
+	}
+	if got := strings.Join(b.Categories, ","); got != "Art,Just Chatting" {
+		t.Errorf("categories = %s", got)
+	}
+}
+
+func TestStartedBadges(t *testing.T) {
+	now := time.Now()
+	s := Default()
+	for id, endsAt := range map[string]time.Time{"ended": now.Add(-time.Hour), "a": now.Add(time.Hour), "b": now.Add(time.Hour)} {
+		if !s.AddStartedBadge(StartedBadge{CampaignID: id, EndsAt: endsAt}) {
+			t.Errorf("%s wasn't added", id)
+		}
+	}
+	if s.AddStartedBadge(StartedBadge{CampaignID: "a", EndsAt: now.Add(time.Hour)}) {
+		t.Error("a was added twice")
+	}
+	s.DropEndedBadges(now)
+	s.RemoveStartedBadge("b")
+	if len(s.StartedBadges) != 1 || s.StartedBadges[0].CampaignID != "a" {
+		t.Errorf("started badges = %v, want only a", s.StartedBadges)
+	}
+}
+
 func TestSortedSet(t *testing.T) {
 	set := SortedSet([]string{"c", "a"})
 	if !Add(&set, "b") || Add(&set, "b") || strings.Join(set, "") != "abc" || !Contains(set, "c") {

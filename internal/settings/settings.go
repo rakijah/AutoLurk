@@ -4,7 +4,9 @@ package settings
 import (
 	"encoding/json/v2"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rakijah/autolurk/internal/store"
 )
@@ -31,7 +33,15 @@ const (
 	DefaultStallTimeout   = 6
 	MinStallTimeout       = 3
 	MaxStallTimeout       = 30
+	// Each tag can take a request per category.
+	MaxIdleTags = 5
 )
+
+// Languages are the stream languages Twitch can filter by. It rejects requests with other ones.
+var Languages = []string{
+	"AR", "ASL", "BG", "CA", "CS", "DA", "DE", "EL", "EN", "ES", "FI", "FR", "HI", "HU", "ID", "IT", "JA", "KO", "MS", "NL",
+	"NO", "PL", "PT", "RO", "RU", "SK", "SV", "TH", "TL", "TR", "UK", "VI", "ZH", "ZH_HK", "OTHER",
+}
 
 // Settings are the settings of one account. Exclude, IgnoredCampaigns and IgnoredDrops are sorted.
 type Settings struct {
@@ -58,6 +68,81 @@ type Settings struct {
 	FollowedBadges bool `json:"followedBadges"`
 	// Badges that had their channel on the channel badges list. They don't add it again.
 	SeenBadges []SeenBadge `json:"seenBadges"`
+	IdleBadges IdleBadges  `json:"idleBadges"`
+	// Badges that were started while idle, to continue them later.
+	StartedBadges []StartedBadge `json:"startedBadges"`
+}
+
+// StartedBadge is a channel badge with some of its minutes watched.
+type StartedBadge struct {
+	CampaignID string       `json:"campaignId"`
+	Channel    ChannelEntry `json:"channel"`
+	EndsAt     time.Time    `json:"endsAt"`
+}
+
+// AddStartedBadge returns true if the badge was missing.
+func (s *Settings) AddStartedBadge(badge StartedBadge) bool {
+	if slices.ContainsFunc(s.StartedBadges, func(b StartedBadge) bool { return b.CampaignID == badge.CampaignID }) {
+		return false
+	}
+	s.StartedBadges = append(s.StartedBadges, badge)
+	return true
+}
+
+func (s *Settings) RemoveStartedBadge(campaignID string) {
+	s.StartedBadges = slices.DeleteFunc(s.StartedBadges, func(b StartedBadge) bool { return b.CampaignID == campaignID })
+}
+
+// IdleBadges are the options for earning channel badges while there is nothing else to watch.
+type IdleBadges struct {
+	Enabled bool `json:"enabled"`
+	// Any language if empty.
+	Languages []string `json:"languages"`
+	// Any stream if empty.
+	Tags []string `json:"tags"`
+	// Streams need all tags instead of any of them.
+	MatchAllTags bool `json:"matchAllTags"`
+	// In the order they are searched.
+	Categories []string `json:"categories"`
+	// Also search the categories Twitch recommends to the account.
+	RecommendedCategories bool `json:"recommendedCategories"`
+}
+
+// Normalize removes what Twitch wouldn't accept, empty entries and duplicates.
+func (b *IdleBadges) Normalize() {
+	b.Languages = cleaned(b.Languages, func(l string) string {
+		if l = strings.ToUpper(strings.TrimSpace(l)); slices.Contains(Languages, l) {
+			return l
+		}
+		return ""
+	})
+	b.Tags = cleaned(b.Tags, func(t string) string {
+		return strings.Map(func(r rune) rune {
+			if r == '#' || unicode.IsSpace(r) {
+				return -1
+			}
+			return r
+		}, t)
+	})
+	b.Tags = b.Tags[:min(len(b.Tags), MaxIdleTags)]
+	b.Categories = cleaned(b.Categories, strings.TrimSpace)
+}
+
+func (b IdleBadges) Equal(o IdleBadges) bool {
+	return b.Enabled == o.Enabled && b.MatchAllTags == o.MatchAllTags && b.RecommendedCategories == o.RecommendedCategories &&
+		slices.Equal(b.Languages, o.Languages) && slices.Equal(b.Tags, o.Tags) && slices.Equal(b.Categories, o.Categories)
+}
+
+// cleaned applies clean to the values and drops empty ones and duplicates, ignoring case.
+func cleaned(values []string, clean func(string) string) []string {
+	out := []string{}
+	for _, v := range values {
+		v = clean(v)
+		if v != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, v) }) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func Default() *Settings {
@@ -81,6 +166,7 @@ func Load(path string) (*Settings, error) {
 	s.Exclude = SortedSet(s.Exclude)
 	s.IgnoredCampaigns = SortedSet(s.IgnoredCampaigns)
 	s.IgnoredDrops = SortedSet(s.IgnoredDrops)
+	s.IdleBadges.Normalize()
 	return s, err
 }
 
@@ -175,6 +261,7 @@ func (s *Settings) BadgeEnd(channelID int64) (time.Time, bool) {
 // DropEndedBadges forgets the badges that ended.
 func (s *Settings) DropEndedBadges(now time.Time) {
 	s.SeenBadges = slices.DeleteFunc(s.SeenBadges, func(b SeenBadge) bool { return !b.EndsAt.IsZero() && b.EndsAt.Before(now) })
+	s.StartedBadges = slices.DeleteFunc(s.StartedBadges, func(b StartedBadge) bool { return b.EndsAt.Before(now) })
 }
 
 // ForgetSeenBadges lets the badges of the channel add it to the channel badges again.

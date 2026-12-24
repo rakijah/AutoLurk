@@ -7,12 +7,14 @@
   import { searchCategories } from '../lib/categories';
   import { channelKey, channelLabel, lookUpChannel } from '../lib/channels';
   import { formatDateTime, formatNumber } from '../lib/format';
+  import { languageName, languages } from '../lib/languages';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type {
     AlertType,
     BadgeChannel,
     Category,
     ChannelEntry,
+    IdleBadges,
     Notifications,
     PointsChannel,
     PointsChannelOptions,
@@ -41,6 +43,8 @@
     ['linkAccount', 'Account to link for a drop'],
     ['claimed', 'Drop claimed'],
   ];
+  const MAX_IDLE_TAGS = 5;
+
   // Channels looked up while adding, until they are saved.
   const found = new Map<string, ChannelEntry>();
 
@@ -193,6 +197,25 @@
     });
   }
 
+  const updateIdle = (change: Partial<IdleBadges>) => update({ idleBadges: { ...settings!.idleBadges, ...change } });
+
+  /** The entry as it is already listed, ignoring case. */
+  const listed = (names: string[], name: string) => names.find((n) => n.toLowerCase() === name.toLowerCase());
+
+  function findLanguage(typed: string) {
+    const name = typed.toLowerCase();
+    const language = languages.find((l) => l.name.toLowerCase() === name || l.code.toLowerCase() === name);
+    return language?.code ?? { error: `Twitch has no stream language "${typed}"` };
+  }
+
+  function cleanTag(typed: string) {
+    const { tags } = settings!.idleBadges;
+    const tag = typed.replace(/[#\s]/g, '');
+    const known = listed(tags, tag);
+    if (!known && tag && tags.length >= MAX_IDLE_TAGS) return { error: `Only ${MAX_IDLE_TAGS} tags are possible` };
+    return known ?? tag;
+  }
+
   function showNotifications(value: Notifications) {
     notifications = value;
     url = value.url;
@@ -231,6 +254,17 @@
 {#snippet option(key: 'mineBadges' | 'mineEmotes' | 'mineGameItems' | 'availableDropsCheck' | 'followedBadges', label: string)}
   <label class="check">
     <input type="checkbox" checked={settings?.[key]} onchange={(e) => update({ [key]: e.currentTarget.checked })} />
+    {label}
+  </label>
+{/snippet}
+
+{#snippet idleOption(key: 'enabled' | 'matchAllTags' | 'recommendedCategories', label: string)}
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={settings?.idleBadges[key]}
+      onchange={(e) => updateIdle({ [key]: e.currentTarget.checked })}
+    />
     {label}
   </label>
 {/snippet}
@@ -354,6 +388,59 @@
         <p class="small {info?.state === 'notFound' ? 'bad' : 'muted'}">{badgeText(info)}</p>
       {/snippet}
     </GameList>
+
+    <section class="panel">
+      {const idle = $derived(settings.idleBadges)}
+      <h2>Idle channel badges</h2>
+      {@render idleOption('enabled', 'Mine channel badges while idle')}
+      <p class="small muted">
+        Once there is nothing else to watch, a live channel with a watch badge is searched and watched until its badge is
+        earned. Drops, streaks and channel points come first. After a start, a pause or a stream open outside AutoLurk, the
+        search waits 6 minutes.
+      </p>
+      {#if idle.enabled && idle.categories.length === 0 && !idle.recommendedCategories}
+        <p class="small warn">Add a category or turn on recommended categories, or nothing is searched.</p>
+      {/if}
+      <GameList
+        embedded
+        title="Categories"
+        ordered
+        names={idle.categories}
+        suggestions={games}
+        search={searchCategories}
+        normalize={(typed) => listed(idle.categories, typed) ?? typed}
+        onchange={(categories) => updateIdle({ categories })}
+      >
+        {#snippet hint()}
+          <p class="small muted">Searched from top to bottom. Categories in the blacklist are skipped.</p>
+          {@render idleOption('recommendedCategories', 'Also search the categories Twitch recommends to you')}
+        {/snippet}
+      </GameList>
+      <GameList
+        embedded
+        title="Languages"
+        inputLabel="Language"
+        emptyText="Any language."
+        names={idle.languages}
+        suggestions={languages.filter((l) => !idle.languages.includes(l.code))}
+        normalize={findLanguage}
+        label={languageName}
+        onchange={(languages) => updateIdle({ languages })}
+      />
+      <GameList
+        embedded
+        title="Stream tags"
+        inputLabel="Tag"
+        emptyText="Any stream."
+        names={idle.tags}
+        normalize={cleanTag}
+        onchange={(tags) => updateIdle({ tags })}
+      >
+        {#snippet hint()}
+          {@render idleOption('matchAllTags', 'Only streams with all of these tags, instead of any')}
+        {/snippet}
+      </GameList>
+    </section>
 
     <section class="panel">
       <h2>Intervals</h2>

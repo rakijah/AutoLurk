@@ -67,6 +67,7 @@ const (
 	ReasonDrop   WatchReason = "drop"
 	ReasonStreak WatchReason = "streak"
 	ReasonPoints WatchReason = "points"
+	ReasonBadge  WatchReason = "badge" // a channel badge while there is nothing else to watch
 )
 
 // Hooks are called with the miner lock held.
@@ -143,6 +144,8 @@ type Miner struct {
 	unknownBadges       map[int64]bool
 	checkedBadges       map[int64]bool
 	subBadges           map[int64]time.Time
+	earnedBadges        map[string]bool
+	idle                idleState
 	followed            []model.UserData
 	topicChannels       map[int64]bool
 	raidChannels        map[int64]bool
@@ -193,6 +196,7 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 		unknownBadges:    map[int64]bool{},
 		checkedBadges:    map[int64]bool{},
 		subBadges:        map[int64]time.Time{},
+		earnedBadges:     map[string]bool{},
 		topicChannels:    map[int64]bool{},
 		raidChannels:     map[int64]bool{},
 		stalled:          map[int64]time.Time{},
@@ -205,6 +209,8 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 	}
 	m.points = newChannelPoints(m)
 	m.outside = newOutsideWatching()
+	m.idle.source = twitchIdle{m}
+	m.idle.skipped = map[int64]time.Time{}
 	m.Login.OnUpdate = func() {
 		m.lock()
 		defer m.mu.Unlock()
@@ -593,6 +599,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 	m.ctx = ctx
 	m.state, m.requested = Idle, Idle
 	m.ownAvatarFetched = false
+	m.idle.noOutsideSince, m.idle.nextSearch, m.idle.waiting = time.Time{}, time.Time{}, nil
 	tw := twitch.NewClient(twitch.AndroidApp, m.Login, &twitch.SessionStore{Path: m.sessionPath}, m.printUnlocked)
 	m.tw = tw
 	m.topicChannels = map[int64]bool{}
@@ -614,6 +621,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 	}
 	m.goCritical(ctx, m.watchLoop)
 	m.goRun(ctx, m.singleChannelLoop)
+	m.goRun(ctx, m.idleLoop)
 	userID := tw.Auth.UserID()
 	if err := m.pool.AddTopics(
 		pubsub.NewTopic(pubsub.UserDrops, userID, m.handler(ctx, m.processDrops)),
@@ -755,7 +763,7 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 			m.Print(message)
 		}
 		m.noCampaignsMessage = message
-		if len(m.points.channels) > 0 {
+		if len(m.points.channels) > 0 || m.idle.badge != nil {
 			m.next(ChannelSwitch)
 		} else {
 			m.next(Idle)

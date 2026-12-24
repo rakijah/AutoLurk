@@ -6,7 +6,7 @@
   import PointsBadges from '../components/PointsBadges.svelte';
   import Spinner from '../components/Spinner.svelte';
   import { errorText, get, send } from '../lib/api';
-  import { reasonText } from '../lib/channels';
+  import { hasProgress, reasonText } from '../lib/channels';
   import { dayText, formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type { Channel, ClaimedDrop, OutsideWatch, Settings, Status } from '../lib/types';
@@ -138,7 +138,7 @@
   </button>
 {/snippet}
 
-{#snippet dropDetails()}
+{#snippet dropDetails(idleBadge: boolean)}
   {#if progress}
     <div class="drop">
       <div class="item">
@@ -150,22 +150,24 @@
           <p class="muted wrap">{progress.game}, {progress.campaign}</p>
           <p class="small muted">Expires {formatDateTime(progress.endsAt)}</p>
         </div>
-        <div class="row actions">
-          <Menu
-            label="Ignore…"
-            align="end"
-            items={[
-              { label: 'Ignore drop', onselect: () => run('PUT', `drops/${progress.dropId}/ignore`, 'Drop ignored') },
-              {
-                label: 'Ignore campaign',
-                onselect: () => run('PUT', `campaigns/${progress.campaignId}/ignore`, 'Campaign ignored'),
-              },
-            ]}
-          >
-            {#snippet icon()}<EyeOff size={16} aria-hidden="true" />{/snippet}
-          </Menu>
-          {#if status.pinned}{@render unpin()}{/if}
-        </div>
+        {#if !idleBadge}
+          <div class="row actions">
+            <Menu
+              label="Ignore…"
+              align="end"
+              items={[
+                { label: 'Ignore drop', onselect: () => run('PUT', `drops/${progress.dropId}/ignore`, 'Drop ignored') },
+                {
+                  label: 'Ignore campaign',
+                  onselect: () => run('PUT', `campaigns/${progress.campaignId}/ignore`, 'Campaign ignored'),
+                },
+              ]}
+            >
+              {#snippet icon()}<EyeOff size={16} aria-hidden="true" />{/snippet}
+            </Menu>
+            {#if status.pinned}{@render unpin()}{/if}
+          </div>
+        {/if}
       </div>
       <div class="meter">
         <div class="row spread">
@@ -207,14 +209,14 @@
         {/each}
       {:else if channel}
         {@render slotChannel(channel, channel.login, channel.name, channel.avatarUrl)}
-        <p class={['wrap', { good: channel.reason === 'drop' }]}>{reasonText(channel)}</p>
+        <p class={['wrap', { good: hasProgress(channel) }]}>{reasonText(channel)}</p>
         {@render badges(channel)}
       {:else}
         <p class="muted">No channel to watch</p>
       {/if}
       {#if dropHere}
-        {#if channel?.reason === 'drop'}
-          {@render dropDetails()}
+        {#if hasProgress(channel)}
+          {@render dropDetails(channel?.reason === 'badge')}
         {:else if status.login.loggedIn && !status.paused && listEmpty}
           <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
         {:else if status.login.loggedIn && !status.paused && priorityOnly}

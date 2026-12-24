@@ -43,7 +43,7 @@ export interface Channel {
   drops: boolean;
   restricted: boolean;
   watching: boolean;
-  reason: 'none' | 'drop' | 'streak' | 'points' | null;
+  reason: 'none' | 'drop' | 'streak' | 'points' | 'badge' | null;
   points: number | null;
   streak: StreakState | null;
   streakCount: number | null;
@@ -169,6 +169,18 @@ export interface Settings {
   searchIntervalMinutes: number;
   campaignUpdateMinutes: number;
   stallTimeoutMinutes: number;
+  idleBadges: IdleBadges;
+}
+
+export interface IdleBadges {
+  enabled: boolean;
+  /** Twitch language codes, any language if empty. */
+  languages: string[];
+  tags: string[];
+  /** Streams need all tags instead of any of them. */
+  matchAllTags: boolean;
+  categories: string[];
+  recommendedCategories: boolean;
 }
 
 /** A Twitch channel by ID, with what Twitch reported last. */

@@ -234,6 +234,10 @@ func (m *Miner) switchChannel() {
 		m.stateChange.reset()
 		return
 	}
+	if m.watchIdleBadge() {
+		m.stateChange.reset()
+		return
+	}
 	if m.watching != nil {
 		m.Print("No available channels to watch. Waiting for an ONLINE channel...")
 	}
@@ -299,6 +303,9 @@ func (m *Miner) shouldSwitch(ch *model.Channel) bool {
 func (m *Miner) watch(ch *model.Channel, reason WatchReason, second *model.Channel, secondReason WatchReason) {
 	m.activity = ActivityActive
 	m.idleReason = ""
+	if reason != ReasonBadge {
+		m.clearIdleBadge()
+	}
 	previous, previousSecond := m.watching, m.second
 	if previous != nil {
 		previous.IsWatching = false
@@ -348,6 +355,8 @@ func (m *Miner) watch(ch *model.Channel, reason WatchReason, second *model.Chann
 		m.status = "Mining drops"
 	case m.watchedFor(ReasonStreak):
 		m.status = "Keeping a watch streak"
+	case m.watchedFor(ReasonBadge):
+		m.status = "Earning a channel badge"
 	default:
 		m.status = "Earning channel points"
 	}
@@ -368,12 +377,15 @@ func reasonText(reason WatchReason) string {
 		return " (watch streak)"
 	case ReasonPoints:
 		return " (channel points)"
+	case ReasonBadge:
+		return " (channel badge)"
 	default:
 		return ""
 	}
 }
 
 func (m *Miner) stopWatching() {
+	m.clearIdleBadge()
 	m.progress.display(nil, true)
 	m.watching = nil
 	m.watchingSet.reset()
@@ -479,10 +491,21 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 				m.changeState(GamesUpdate)
 			}
 		}
+		if reason == ReasonBadge {
+			if err := m.trackIdleBadge(ctx); err != nil {
+				if canceled(ctx) {
+					return ctx.Err()
+				}
+				m.logf("Badge progress check failed for channel: %s\n%v", ch.Name(), err)
+			}
+			if m.watching == nil {
+				continue
+			}
+		}
 		if err := m.sleep(ctx, remaining(15*time.Second, started)); err != nil {
 			return err
 		}
-		if m.progress.minuteAlmostDone() {
+		if m.primaryReason != ReasonBadge && m.progress.minuteAlmostDone() {
 			if err := m.estimateProgress(ctx, ch); err != nil {
 				if canceled(ctx) {
 					return ctx.Err()

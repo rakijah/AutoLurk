@@ -197,13 +197,15 @@ type settingsDTO struct {
 	SearchIntervalMinutes int                       `json:"searchIntervalMinutes"`
 	CampaignUpdateMinutes int                       `json:"campaignUpdateMinutes"`
 	StallTimeoutMinutes   int                       `json:"stallTimeoutMinutes"`
+	IdleBadges            settings.IdleBadges       `json:"idleBadges"`
 }
 
-// settingsUpdate is a settingsDTO as the page sends it; missing channel lists keep the current ones.
+// settingsUpdate is a settingsDTO as the page sends it; missing channel lists and idle badges keep the current ones.
 type settingsUpdate struct {
 	settingsDTO
 	BadgeChannels  *[]channelEntryDTO         `json:"badgeChannels"`
 	PointsChannels *[]pointsChannelOptionsDTO `json:"pointsChannels"`
+	IdleBadges     *settings.IdleBadges       `json:"idleBadges"`
 }
 
 type channelEntryDTO struct {
@@ -428,7 +430,7 @@ func repeatsOf(d *model.Drop) *repeatsDTO {
 
 func attentionOf(m *miner.Miner) []attention {
 	var out []attention
-	for _, c := range m.Inventory() {
+	for _, c := range slices.Concat(m.Inventory(), m.WaitingBadges()) {
 		for _, d := range c.Drops {
 			status := dropStatusOf(d)
 			if status != dropClaimOnTwitch && (status != dropLinkToClaim || !canStillLink(d, m.Settings)) {

@@ -148,6 +148,7 @@ type sideNavData struct {
 					Content struct {
 						Edges []struct {
 							Node *struct {
+								Type string `json:"__typename"`
 								model.UserData
 								Broadcaster *model.UserData `json:"broadcaster"`
 							} `json:"node"`
@@ -183,6 +184,22 @@ func (d sideNavData) followed() ([]model.UserData, bool) {
 		return users, true
 	}
 	return nil, false
+}
+
+// categories returns the names of the recommended categories.
+func (d sideNavData) categories() []string {
+	if d.SideNav == nil {
+		return nil
+	}
+	var out []string
+	for _, section := range d.SideNav.Sections.Edges {
+		for _, e := range section.Node.Content.Edges {
+			if e.Node != nil && e.Node.Type == "Game" && e.Node.Name != "" && !slices.Contains(out, e.Node.Name) {
+				out = append(out, e.Node.Name)
+			}
+		}
+	}
+	return out
 }
 
 // mergeUsers returns the first users, then the second ones that aren't among them.
