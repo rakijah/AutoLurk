@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -120,5 +121,31 @@ func TestStatusCheckKeepsDrops(t *testing.T) {
 		if ch.DropsEnabled() != tt.want {
 			t.Errorf("%s: drops enabled = %v, want %v", tt.name, ch.DropsEnabled(), tt.want)
 		}
+	}
+}
+
+func TestSearchFilters(t *testing.T) {
+	for name, tt := range map[string]struct {
+		reward, finished, drops bool
+		want                    []bool
+	}{
+		"drops only":                {drops: true, want: []bool{true}},
+		"reward only":               {reward: true, want: []bool{false}},
+		"reward and drops":          {reward: true, drops: true, want: []bool{true, false}},
+		"finished reward and drops": {reward: true, finished: true, drops: true, want: []bool{true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMiner(t)
+			testCampaign(t, m, "other", 6, true)
+			if tt.reward {
+				testCampaign(t, m, "reward", 5, true).Drops[0].IsClaimed = tt.finished
+			}
+			if tt.drops {
+				testCampaign(t, m, "drops", 5, false)
+			}
+			if got := m.searchFilters(model.Game{ID: 5}); !slices.Equal(got, tt.want) {
+				t.Errorf("filters = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

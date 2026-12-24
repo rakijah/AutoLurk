@@ -482,17 +482,19 @@ func (m *Miner) fetchChannels(ctx context.Context) error {
 	}
 	var failure error
 	for _, g := range noACL {
-		live, err := m.getLiveStreams(ctx, g, !m.isRewardGame(g))
-		if err != nil {
-			if canceled(ctx) {
-				return ctx.Err()
+		for _, dropsOnly := range m.searchFilters(g) {
+			live, err := m.getLiveStreams(ctx, g, dropsOnly)
+			if err != nil {
+				if canceled(ctx) {
+					return ctx.Err()
+				}
+				m.logf("Channels unavailable: %v", err)
+				failure = err
+				continue
 			}
-			m.logf("Channels unavailable: %v", err)
-			failure = err
-			continue
-		}
-		for _, ch := range live {
-			found.add(ch)
+			for _, ch := range live {
+				found.add(ch)
+			}
 		}
 	}
 	if failure != nil && !slices.ContainsFunc(found.order, (*model.Channel).Online) {
@@ -527,11 +529,15 @@ func (m *Miner) fetchChannels(ctx context.Context) error {
 			if c := compareDesc(a.ACLBased, b.ACLBased); c != 0 {
 				return c
 			}
+			if c := compareDesc(a.DropsEnabled(), b.DropsEnabled()); c != 0 {
+				return c
+			}
 			return viewersOr(b, -1) - viewersOr(a, -1)
 		})
 		ordered = append(ordered, group[:min(len(group), channelsPerGame)]...)
 	}
 	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return viewersOr(b, -1) - viewersOr(a, -1) })
+	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return compareDesc(a.DropsEnabled(), b.DropsEnabled()) })
 	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return compareDesc(a.ACLBased, b.ACLBased) })
 	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return cmpInt(m.priority(a), m.priority(b)) })
 	for _, ch := range found.order {
@@ -567,8 +573,18 @@ func cmpInt(a, b int) int {
 	}
 }
 
-func (m *Miner) isRewardGame(g model.Game) bool {
-	return slices.ContainsFunc(m.inventory, func(c *model.Campaign) bool { return c.IsReward && c.Game.ID == g.ID })
+// searchFilters returns whether to search the game for channels with drops only. Rewards are earned on any channel,
+// so a game with drops and a reward is searched both ways, channels with drops first.
+func (m *Miner) searchFilters(g model.Game) []bool {
+	var filters []bool
+	for _, reward := range []bool{false, true} {
+		if slices.ContainsFunc(m.inventory, func(c *model.Campaign) bool {
+			return c.IsReward == reward && c.Game.ID == g.ID && len(c.AllowedChannels) == 0 && c.CanFinish()
+		}) {
+			filters = append(filters, !reward)
+		}
+	}
+	return filters
 }
 
 type gameDirectoryData struct {
