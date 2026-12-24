@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format is based on 
 - A stream server that doesn't answer no longer stops AutoLurk from watching other channels
 - A watch streak is still earned when the stream was only interrupted for a short time
 - A failed lookup on Twitch no longer counts as the channel going offline, which stopped watching it and lost its watch streak
+- Progress on one drop no longer changes the minutes of claimed drops and of drops that can't be earned yet
 
 ## [2.1.0] - 2026-12-24
 

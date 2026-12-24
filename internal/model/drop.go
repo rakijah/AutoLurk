@@ -342,15 +342,14 @@ func (d *Drop) bumpMinutes(ch *Channel) bool {
 	return d.ExtraCurrentMinutes >= MaxExtraMinutes
 }
 
-// UpdateMinutes sets the minutes Twitch reports, moving the other drops of the campaign by as much.
+// UpdateMinutes sets the minutes Twitch reports, moving the other drops in progress by as much.
 func (d *Drop) UpdateMinutes(minutes int) {
-	delta := minutes - d.RealCurrentMinutes
-	if d.RealCurrentMinutes+delta < 0 {
-		delta = -d.RealCurrentMinutes
-	} else if d.RealCurrentMinutes+delta > d.RequiredMinutes {
-		delta = d.RequiredMinutes - d.RealCurrentMinutes
+	delta := min(max(minutes, 0), d.RequiredMinutes) - d.RealCurrentMinutes
+	for _, other := range d.Campaign.Drops {
+		if other == d || !other.IsClaimed && other.PreconditionsMet() {
+			other.updateRealMinutes(delta)
+		}
 	}
-	d.Campaign.UpdateRealMinutes(delta)
 }
 
 // MarkClaimed records a successful claim.

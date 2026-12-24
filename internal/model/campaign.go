@@ -220,13 +220,6 @@ func (c *Campaign) preconditionsChain() map[string]bool {
 	return out
 }
 
-// UpdateRealMinutes adds delta to the minutes of every drop.
-func (c *Campaign) UpdateRealMinutes(delta int) {
-	for _, d := range c.Drops {
-		d.updateRealMinutes(delta)
-	}
-}
-
 // Allows reports whether the campaign can be earned on the channel by its channel list.
 func (c *Campaign) Allows(ch *Channel) bool {
 	return len(c.AllowedChannels) == 0 || slices.ContainsFunc(c.AllowedChannels, ch.Is)

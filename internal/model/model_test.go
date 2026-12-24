@@ -256,3 +256,26 @@ func TestMinutesStayInRange(t *testing.T) {
 		t.Errorf("minutes = %d, %d, want 60, 30", watched.RealCurrentMinutes, other.RealCurrentMinutes)
 	}
 }
+
+func TestMinutesOnlyMoveOpenDrops(t *testing.T) {
+	c, err := NewCampaign(settings.Default(), campaignJSON(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := c.Drops[0], c.Drops[1]
+	first.UpdateMinutes(40)
+	if first.RealCurrentMinutes != 40 || second.RealCurrentMinutes != 0 {
+		t.Errorf("minutes = %d, %d, want 40, 0 while the second drop is locked", first.RealCurrentMinutes, second.RealCurrentMinutes)
+	}
+	first.MarkClaimed()
+	second.RealCurrentMinutes = 30
+	second.UpdateMinutes(5)
+	if first.RealCurrentMinutes != 60 || second.RealCurrentMinutes != 5 {
+		t.Errorf("minutes = %d, %d, want 60, 5 after the first was claimed", first.RealCurrentMinutes, second.RealCurrentMinutes)
+	}
+	// Twitch's report wins over what is known about the drop.
+	first.UpdateMinutes(50)
+	if first.RealCurrentMinutes != 50 {
+		t.Errorf("minutes = %d, want the reported 50", first.RealCurrentMinutes)
+	}
+}
