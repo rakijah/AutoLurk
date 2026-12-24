@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
 ### Added
 
 - "Automatically earn badges for followed channels" adds followed channels to the channel badges while they have a watch badge
