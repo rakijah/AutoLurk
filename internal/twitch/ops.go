@@ -170,10 +170,22 @@ var (
 			"edges { cursor node { id login displayName profileImageURL(width: 70) } } pageInfo { hasNextPage } } } }")
 
 	SideNav = raw("SideNavChannels",
-		"query SideNavChannels($input: SideNavInput!) { sideNav(input: $input) { sections { edges { node { id content { edges { node { "+
+		"query SideNavChannels($input: SideNavInput!) { sideNav(input: $input) { sections { edges { node { id content { edges { node { __typename "+
 			"... on Stream { broadcaster { id login displayName profileImageURL(width: 70) } } "+
-			"... on User { id login displayName profileImageURL(width: 70) } } } } } } } } }").
+			"... on User { id login displayName profileImageURL(width: 70) } "+
+			"... on Game { id name } } } } } } } } }").
 		With(Vars{"input": Vars{"followSortOrder": "RECS", "recommendationContext": Vars{"platform": "web"}}})
+
+	// RecommendedStreams needs a login to be sorted for the account.
+	RecommendedStreams = raw("RecommendedStreams",
+		"query RecommendedStreams($category: String!, $options: GameStreamOptions) { game(name: $category) { "+
+			"streams(first: 30, options: $options) { edges { node { "+
+			"broadcaster { id login displayName profileImageURL(width: 70) } } } } } }").
+		With(Vars{"options": Vars{
+			"sort":                   "RELEVANCE",
+			"systemFilters":          []string{"DROPS_ENABLED"},
+			"recommendationsContext": Vars{"platform": "web"},
+		}})
 
 	SearchCategories = raw("SearchCategories",
 		"query SearchCategories($query: String!) { searchCategories(query: $query, first: 10) { edges { node { id name displayName boxArtURL(width: 52, height: 72) } } } }")
