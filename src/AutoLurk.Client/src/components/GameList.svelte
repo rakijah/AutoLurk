@@ -7,6 +7,9 @@
   import Avatar from './Avatar.svelte';
   import Spinner from './Spinner.svelte';
 
+  /** Without a boxArtUrl no picture is shown. */
+  type Suggestion = Pick<Category, 'name'> & Partial<Category>;
+
   let {
     title,
     names,
@@ -29,7 +32,7 @@
     title: string;
     names: string[];
     /** Offered in the dropdown before the search results. */
-    suggestions?: Category[];
+    suggestions?: Suggestion[];
     search?: (query: string) => Promise<Category[]>;
     ordered?: boolean;
     inputLabel?: string;
@@ -61,7 +64,7 @@
   const hasDropdown = $derived(suggestions.length > 0 || search !== undefined);
   let open = $state(false);
   let active = $state(-1);
-  let results = $state.raw<Category[]>([]);
+  let results = $state.raw<Suggestion[]>([]);
   let searching = $state(false);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchRun = 0;
@@ -69,7 +72,7 @@
   const options = $derived.by(() => {
     const typed = input.trim().toLowerCase();
     const taken = new Set(names.map((n) => n.toLowerCase()));
-    const shown: Category[] = [];
+    const shown: Suggestion[] = [];
     for (const category of [...suggestions.filter((s) => s.name.toLowerCase().includes(typed)), ...results]) {
       const key = category.name.toLowerCase();
       if (taken.has(key)) continue;
@@ -138,7 +141,7 @@
     }
   }
 
-  function pick(category: Category) {
+  function pick(category: Suggestion) {
     input = category.name;
     close();
     void addTyped();
@@ -270,11 +273,13 @@
               onpointerdown={(e) => e.preventDefault()}
               onclick={() => pick(category)}
             >
-              <span class="art">
-                {#if category.boxArtUrl}
-                  <img src={category.boxArtUrl} alt="" loading="lazy" referrerpolicy="no-referrer" />
-                {/if}
-              </span>
+              {#if category.boxArtUrl !== undefined}
+                <span class="art">
+                  {#if category.boxArtUrl}
+                    <img src={category.boxArtUrl} alt="" loading="lazy" referrerpolicy="no-referrer" />
+                  {/if}
+                </span>
+              {/if}
               <span class="wrap">{category.name}</span>
             </li>
           {/each}
