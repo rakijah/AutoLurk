@@ -29,16 +29,39 @@ func streamOp(ch *model.Channel) twitch.Op {
 	return twitch.GetStreamInfo.With(twitch.Vars{"channel": ch.Login})
 }
 
-// streamUsers collects the users of GetStreamInfo responses by ID.
-func streamUsers(responses []jsontext.Value) map[int64]model.StreamUser {
-	users := map[int64]model.StreamUser{}
-	for _, r := range responses {
-		data, ok := twitch.Data[struct {
+// readStreamUser reads a GetStreamInfo response. The user is nil if Twitch doesn't know the channel;
+// ok is false if Twitch failed to answer.
+func readStreamUser(response jsontext.Value) (user *model.StreamUser, ok bool) {
+	var r struct {
+		Data *struct {
 			User *model.StreamUser `json:"user"`
-		}](r)
-		if ok && data.User != nil {
-			users[int64(data.User.ID)] = *data.User
+		} `json:"data"`
+		Errors []jsontext.Value `json:"errors"`
+	}
+	if json.Unmarshal(response, &r) != nil || r.Data == nil {
+		return nil, false
+	}
+	user = r.Data.User
+	if len(r.Errors) > 0 && (user == nil || user.Stream == nil) {
+		return nil, false
+	}
+	return user, true
+}
+
+// streamUsers returns the users of the GetStreamInfo responses by channel ID, leaving out channels
+// Twitch failed to answer for. There is one response per channel.
+func streamUsers(channels []*model.Channel, responses []jsontext.Value) map[int64]*model.StreamUser {
+	users := map[int64]*model.StreamUser{}
+	for i, r := range responses {
+		user, ok := readStreamUser(r)
+		if !ok {
+			continue
 		}
+		if user != nil && int64(user.ID) != channels[i].ID {
+			// The login belongs to someone else now.
+			user = nil
+		}
+		users[channels[i].ID] = user
 	}
 	return users
 }
@@ -108,20 +131,20 @@ func (m *Miner) getStream(ctx context.Context, ch *model.Channel) (*model.LiveSt
 		}
 		return nil, fmt.Errorf("channel: %s: %w", ch.Login, err)
 	}
-	data, _ := twitch.Data[struct {
-		User *model.StreamUser `json:"user"`
-	}](r)
-	if data.User == nil {
+	user, ok := readStreamUser(r)
+	if !ok {
+		return nil, fmt.Errorf("channel: %s: %w", ch.Login, &twitch.GQLError{Message: "Twitch didn't return the stream"})
+	}
+	if user == nil {
 		return nil, nil
 	}
-	user := *data.User
 	if ch.DisplayName == "" {
 		ch.DisplayName = user.DisplayName
 	}
 	if user.Stream == nil {
 		return nil, nil
 	}
-	stream := m.newStream(user)
+	stream := m.newStream(*user)
 	if !stream.DropsEnabled {
 		available, err := m.anonGQL1(ctx, twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(ch.ID)}))
 		if err != nil {
@@ -598,12 +621,12 @@ func (m *Miner) bulkCheckOnline(ctx context.Context, channels []*model.Channel) 
 	if err != nil {
 		return err
 	}
-	streams := streamUsers(responses)
+	streams := streamUsers(channels, responses)
 	availableDrops := map[int64][]string{}
 	if m.Settings.AvailableDropsCheck {
 		var ops []twitch.Op
 		for id, user := range streams {
-			if user.Stream != nil {
+			if user != nil && user.Stream != nil {
 				ops = append(ops, twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(id)}))
 			}
 		}
@@ -623,12 +646,14 @@ func (m *Miner) bulkCheckOnline(ctx context.Context, channels []*model.Channel) 
 	return nil
 }
 
-func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]model.StreamUser, availableDrops map[int64][]string) {
+func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]*model.StreamUser, availableDrops map[int64][]string) {
 	for _, ch := range channels {
-		if user, ok := streams[ch.ID]; ok {
-			m.externalUpdate(ch, user, availableDrops[ch.ID])
-		} else {
+		switch user, ok := streams[ch.ID]; {
+		case !ok:
+		case user == nil:
 			ch.Stream = nil
+		default:
+			m.externalUpdate(ch, *user, availableDrops[ch.ID])
 		}
 	}
 }
@@ -666,7 +691,7 @@ func (m *Miner) singleChannelLoop(ctx context.Context) error {
 
 // pollSingleChannels checks the channels of campaigns that only one channel can earn.
 func (m *Miner) pollSingleChannels(ctx context.Context) error {
-	var order []int64
+	var order []*model.Channel
 	groups := map[int64][]*model.Channel{}
 	for _, c := range m.inventory {
 		if len(c.AllowedChannels) != 1 || !c.Active() || c.Finished() {
@@ -674,7 +699,7 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		}
 		ch := c.AllowedChannels[0]
 		if _, ok := groups[ch.ID]; !ok {
-			order = append(order, ch.ID)
+			order = append(order, ch)
 		}
 		groups[ch.ID] = append(groups[ch.ID], ch)
 	}
@@ -682,8 +707,8 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		return nil
 	}
 	ops := make([]twitch.Op, len(order))
-	for i, id := range order {
-		ops[i] = streamOp(groups[id][0])
+	for i, ch := range order {
+		ops[i] = streamOp(ch)
 	}
 	responses, err := m.anonGQL(ctx, ops...)
 	if err != nil {
@@ -693,14 +718,9 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		m.logf("Channel status check failed: %v", err)
 		return nil
 	}
-	users := streamUsers(responses)
-	for _, id := range order {
-		var data *model.StreamUser
-		if user, ok := users[id]; ok {
-			data = &user
-		}
+	for id, user := range streamUsers(order, responses) {
 		for _, ch := range groups[id] {
-			m.applyStatus(ch, data)
+			m.applyStatus(ch, user)
 		}
 	}
 	return nil

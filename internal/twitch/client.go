@@ -339,15 +339,8 @@ func (c *Client) AnonymousGQL(ctx context.Context, ops ...Op) ([]jsontext.Value,
 	if err != nil {
 		return nil, err
 	}
-	data = bytes.TrimSpace(data)
-	if len(data) > 0 && data[0] != '[' {
-		if !jsontext.Value(data).IsValid() {
-			return nil, gqlErrorf("Invalid anonymous GQL response")
-		}
-		return nil, nil
-	}
 	var items []jsontext.Value
-	if err := json.Unmarshal(data, &items); err != nil {
+	if err := json.Unmarshal(data, &items); err != nil || len(items) != len(ops) {
 		return nil, gqlErrorf("Invalid anonymous GQL response")
 	}
 	return items, nil

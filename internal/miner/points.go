@@ -289,24 +289,24 @@ func (cp *channelPoints) poll(ctx context.Context) (bool, error) {
 	if len(cp.channels) == 0 {
 		return false, nil
 	}
+	channels := make([]*model.Channel, len(cp.channels))
 	ops := make([]twitch.Op, len(cp.channels))
 	for i, p := range cp.channels {
-		ops[i] = streamOp(p.Channel)
+		channels[i], ops[i] = p.Channel, streamOp(p.Channel)
 	}
 	responses, err := m.anonGQL(ctx, ops...)
 	if err != nil {
 		return false, err
 	}
-	users := streamUsers(responses)
+	users := streamUsers(channels, responses)
 	changed := false
 	for _, p := range slices.Clone(cp.channels) {
-		wasOnline := p.Channel.Online()
 		user, ok := users[p.Channel.ID]
-		var data *model.StreamUser
-		if ok {
-			data = &user
+		if !ok {
+			continue
 		}
-		m.applyStatus(p.Channel, data)
+		wasOnline := p.Channel.Online()
+		m.applyStatus(p.Channel, user)
 		p.updateStreak()
 		if wasOnline != p.Channel.Online() {
 			changed = true
