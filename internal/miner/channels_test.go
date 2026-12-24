@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -65,5 +66,59 @@ func TestFailedStreamRequestIsNotRetried(t *testing.T) {
 				t.Error("the failed URL is used again")
 			}
 		})
+	}
+}
+
+// testCampaign is an active campaign of the game with a badge for 60 minutes. A reward is in progress.
+func testCampaign(t *testing.T, m *Miner, id string, gameID int64, reward bool) *model.Campaign {
+	t.Helper()
+	at := func(d time.Duration) string { return time.Now().Add(d).UTC().Format(time.RFC3339) }
+	c, err := model.NewCampaign(m.Settings, model.CampaignData{
+		ID: id, Name: id, Status: "ACTIVE", IsReward: reward, StartAt: at(-time.Hour), EndAt: at(48 * time.Hour),
+		Game:           &model.GameData{ID: twitch.Int(gameID), DisplayName: fmt.Sprintf("Game %d", gameID)},
+		TimeBasedDrops: []model.DropData{{ID: id + "-drop", StartAt: at(-time.Hour), EndAt: at(48 * time.Hour), RequiredMinutesWatched: 60}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Drops[0].Benefits = []model.Benefit{{Type: model.BenefitBadge}}
+	if reward {
+		c.Drops[0].RewardStatus = model.RewardInProgress
+	}
+	m.inventory = append(m.inventory, c)
+	m.campaigns[c.ID] = c
+	m.drops[c.Drops[0].ID] = c.Drops[0]
+	return c
+}
+
+func TestStatusCheckKeepsDrops(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.AvailableDropsCheck = true
+	c := testCampaign(t, m, "c1", 5, false)
+	ch := model.UserChannel(1, "one", "One")
+	c.AllowedChannels = []*model.Channel{ch}
+	user := func(broadcast, game int) *model.StreamUser {
+		return &model.StreamUser{ID: 1, Stream: &model.StreamData{ID: twitch.Int(broadcast)},
+			BroadcastSettings: &model.BroadcastSettings{Game: &model.GameData{ID: twitch.Int(game)}}}
+	}
+	for _, tt := range []struct {
+		name      string
+		user      *model.StreamUser
+		available map[int64][]string
+		want      bool
+	}{
+		{"drops looked up", user(100, 5), map[int64][]string{1: {"c1"}}, true},
+		{"same stream", user(100, 5), nil, true},
+		{"other game", user(100, 6), nil, false},
+		{"looked up again", user(100, 5), map[int64][]string{1: {"c1"}}, true},
+		{"no longer listed", user(100, 5), map[int64][]string{1: {}}, false},
+		{"still not listed", user(100, 5), nil, false},
+		{"listed again", user(100, 5), map[int64][]string{1: {"c1"}}, true},
+		{"new stream", user(101, 5), nil, false},
+	} {
+		m.applyStatus(ch, tt.user, tt.available)
+		if ch.DropsEnabled() != tt.want {
+			t.Errorf("%s: drops enabled = %v, want %v", tt.name, ch.DropsEnabled(), tt.want)
+		}
 	}
 }

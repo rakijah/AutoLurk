@@ -306,7 +306,7 @@ func (cp *channelPoints) poll(ctx context.Context) (bool, error) {
 			continue
 		}
 		wasOnline := p.Channel.Online()
-		m.applyStatus(p.Channel, user)
+		m.applyStatus(p.Channel, user, nil)
 		p.updateStreak()
 		if wasOnline != p.Channel.Online() {
 			changed = true

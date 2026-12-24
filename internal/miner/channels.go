@@ -91,26 +91,36 @@ func (m *Miner) newStream(user model.StreamUser) *model.LiveStream {
 }
 
 // applyStatus applies a GetStreamInfo user to the channel; nil means Twitch doesn't know the channel.
-func (m *Miner) applyStatus(ch *model.Channel, user *model.StreamUser) {
+func (m *Miner) applyStatus(ch *model.Channel, user *model.StreamUser, availableDrops map[int64][]string) {
 	if user == nil {
 		ch.Stream = nil
 	} else {
 		m.setAvatar(ch.Login, user.ProfileImageURL)
-		m.externalUpdate(ch, *user, nil)
+		m.externalUpdate(ch, *user, availableDrops)
 	}
 	ch.StatusChecked = true
 }
 
-func (m *Miner) externalUpdate(ch *model.Channel, user model.StreamUser, availableDrops []string) {
+// externalUpdate sets the stream of the channel. availableDrops has the campaigns per looked up channel.
+func (m *Miner) externalUpdate(ch *model.Channel, user model.StreamUser, availableDrops map[int64][]string) {
 	if user.Stream == nil {
 		ch.Stream = nil
 		return
 	}
 	stream := m.newStream(user)
 	if !stream.DropsEnabled {
-		stream.DropsEnabled = m.checkDropsEnabled(ch, availableDrops)
+		if ids, ok := availableDrops[ch.ID]; ok {
+			stream.DropsEnabled = m.checkDropsEnabled(ch, ids)
+		} else {
+			stream.DropsEnabled = keepsDrops(ch.Stream, stream)
+		}
 	}
 	ch.Stream = stream
+}
+
+// keepsDrops reports whether the stream had drops at the last check and still has the same game.
+func keepsDrops(before, after *model.LiveStream) bool {
+	return before != nil && before.DropsEnabled && before.BroadcastID == after.BroadcastID && keyOf(before.Game) == keyOf(after.Game)
 }
 
 func (m *Miner) checkDropsEnabled(ch *model.Channel, campaignIDs []string) bool {
@@ -622,28 +632,40 @@ func (m *Miner) bulkCheckOnline(ctx context.Context, channels []*model.Channel) 
 		return err
 	}
 	streams := streamUsers(channels, responses)
-	availableDrops := map[int64][]string{}
-	if m.Settings.AvailableDropsCheck {
-		var ops []twitch.Op
-		for id, user := range streams {
-			if user != nil && user.Stream != nil {
-				ops = append(ops, twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(id)}))
-			}
+	var ids []int64
+	for id, user := range streams {
+		if user != nil && user.Stream != nil {
+			ids = append(ids, id)
 		}
-		if len(ops) > 0 {
-			responses, err := m.anonGQL(ctx, ops...)
-			if err != nil {
-				return err
-			}
-			for _, r := range responses {
-				if data, ok := twitch.Data[availableDropsData](r); ok && data.Channel != nil {
-					availableDrops[int64(data.Channel.ID)] = data.campaignIDs()
-				}
-			}
-		}
+	}
+	availableDrops, err := m.lookUpDrops(ctx, ids)
+	if err != nil {
+		return err
 	}
 	m.applyStreams(channels, streams, availableDrops)
 	return nil
+}
+
+// lookUpDrops returns the campaigns Twitch lists per channel, if only channels that list a drop are used.
+func (m *Miner) lookUpDrops(ctx context.Context, ids []int64) (map[int64][]string, error) {
+	if !m.Settings.AvailableDropsCheck || len(ids) == 0 {
+		return nil, nil
+	}
+	ops := make([]twitch.Op, len(ids))
+	for i, id := range ids {
+		ops[i] = twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(id)})
+	}
+	responses, err := m.anonGQL(ctx, ops...)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	for _, r := range responses {
+		if data, ok := twitch.Data[availableDropsData](r); ok && data.Channel != nil {
+			out[int64(data.Channel.ID)] = data.campaignIDs()
+		}
+	}
+	return out, nil
 }
 
 func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]*model.StreamUser, availableDrops map[int64][]string) {
@@ -653,7 +675,7 @@ func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]*model
 		case user == nil:
 			ch.Stream = nil
 		default:
-			m.externalUpdate(ch, *user, availableDrops[ch.ID])
+			m.externalUpdate(ch, *user, availableDrops)
 		}
 	}
 }
@@ -718,9 +740,25 @@ func (m *Miner) pollSingleChannels(ctx context.Context) error {
 		m.logf("Channel status check failed: %v", err)
 		return nil
 	}
-	for id, user := range streamUsers(order, responses) {
+	users := streamUsers(order, responses)
+	var unchecked []int64
+	for id, user := range users {
+		if user != nil && user.Stream != nil && slices.ContainsFunc(groups[id], func(ch *model.Channel) bool {
+			return !keepsDrops(ch.Stream, m.newStream(*user))
+		}) {
+			unchecked = append(unchecked, id)
+		}
+	}
+	availableDrops, err := m.lookUpDrops(ctx, unchecked)
+	if err != nil {
+		if canceled(ctx) {
+			return ctx.Err()
+		}
+		m.logf("Available drops check failed: %v", err)
+	}
+	for id, user := range users {
 		for _, ch := range groups[id] {
-			m.applyStatus(ch, user)
+			m.applyStatus(ch, user, availableDrops)
 		}
 	}
 	return nil
