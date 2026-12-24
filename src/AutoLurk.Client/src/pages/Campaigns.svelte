@@ -87,6 +87,7 @@
   async function load() {
     try {
       campaigns = await get<Campaign[]>('campaigns');
+      error = '';
     } catch (e) {
       error = errorText(e);
     }

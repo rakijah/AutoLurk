@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format is based on 
 - Channel badges stay available when Twitch fails to answer during a campaign update
 - Pausing no longer counts another minute on the drop that was watched
 - A pinned reward watched on several days stays pinned while it waits for the next day
+- Error messages on the status and campaigns pages disappear once loading works again
 
 ## [2.1.0] - 2026-12-24
 
