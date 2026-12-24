@@ -197,13 +197,15 @@ type settingsDTO struct {
 	SearchIntervalMinutes int                       `json:"searchIntervalMinutes"`
 	CampaignUpdateMinutes int                       `json:"campaignUpdateMinutes"`
 	StallTimeoutMinutes   int                       `json:"stallTimeoutMinutes"`
+	IdleBadges            settings.IdleBadges       `json:"idleBadges"`
 }
 
-// settingsUpdate is a settingsDTO as the page sends it; missing channel lists keep the current ones.
+// settingsUpdate is a settingsDTO as the page sends it; missing channel lists and idle badges keep the current ones.
 type settingsUpdate struct {
 	settingsDTO
 	BadgeChannels  *[]channelEntryDTO         `json:"badgeChannels"`
 	PointsChannels *[]pointsChannelOptionsDTO `json:"pointsChannels"`
+	IdleBadges     *settings.IdleBadges       `json:"idleBadges"`
 }
 
 type channelEntryDTO struct {

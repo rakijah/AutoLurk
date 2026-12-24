@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -117,6 +118,31 @@ func TestFollowedBadgesSetting(t *testing.T) {
 	got := a.settingsResponse().Settings
 	if !got.FollowedBadges || len(got.BadgeChannels) != 1 {
 		t.Errorf("got %+v, want the setting on and the channel kept", got)
+	}
+}
+
+func TestIdleBadgesSetting(t *testing.T) {
+	a, err := newAccount("a", t.TempDir(), nil, func() string { return "" }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"priorityMode":"endingSoonest","idleBadges":{"enabled":true,"languages":["de","xx"],"tags":["#Cozy"],
+			"matchAllTags":true,"categories":["Art"],"recommendedCategories":true}}`,
+		`{"priorityMode":"endingSoonest"}`,
+	} {
+		var u settingsUpdate
+		if err := json.Unmarshal([]byte(body), &u); err != nil {
+			t.Fatal(err)
+		}
+		if message := a.updateSettings(u); message != "" {
+			t.Fatal(message)
+		}
+		got := a.settingsResponse().Settings.IdleBadges
+		if !got.Enabled || !got.MatchAllTags || !got.RecommendedCategories || !slices.Equal(got.Languages, []string{"DE"}) ||
+			!slices.Equal(got.Tags, []string{"Cozy"}) || !slices.Equal(got.Categories, []string{"Art"}) {
+			t.Errorf("after %s: %+v", body, got)
+		}
 	}
 }
 

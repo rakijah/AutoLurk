@@ -70,6 +70,24 @@ func TestSaveUsesCamelCase(t *testing.T) {
 	}
 }
 
+func TestIdleBadgesNormalize(t *testing.T) {
+	b := IdleBadges{
+		Languages:  []string{"de", "EN", "xx", "DE", " zh_hk "},
+		Tags:       []string{"#Vtuber", "vtuber", " ", "Cozy Stream", "a", "b", "c", "d"},
+		Categories: []string{" Art ", "Just Chatting", "art", ""},
+	}
+	b.Normalize()
+	if got := strings.Join(b.Languages, ","); got != "DE,EN,ZH_HK" {
+		t.Errorf("languages = %s", got)
+	}
+	if got := strings.Join(b.Tags, ","); got != "Vtuber,CozyStream,a,b,c" {
+		t.Errorf("tags = %s", got)
+	}
+	if got := strings.Join(b.Categories, ","); got != "Art,Just Chatting" {
+		t.Errorf("categories = %s", got)
+	}
+}
+
 func TestSortedSet(t *testing.T) {
 	set := SortedSet([]string{"c", "a"})
 	if !Add(&set, "b") || Add(&set, "b") || strings.Join(set, "") != "abc" || !Contains(set, "c") {

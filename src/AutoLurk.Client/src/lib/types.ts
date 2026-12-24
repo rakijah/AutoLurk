@@ -169,6 +169,18 @@ export interface Settings {
   searchIntervalMinutes: number;
   campaignUpdateMinutes: number;
   stallTimeoutMinutes: number;
+  idleBadges: IdleBadges;
+}
+
+export interface IdleBadges {
+  enabled: boolean;
+  /** Twitch language codes, any language if empty. */
+  languages: string[];
+  tags: string[];
+  /** Streams need all tags instead of any of them. */
+  matchAllTags: boolean;
+  categories: string[];
+  recommendedCategories: boolean;
 }
 
 /** A Twitch channel by ID, with what Twitch reported last. */

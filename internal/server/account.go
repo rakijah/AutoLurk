@@ -561,6 +561,7 @@ func (a *Account) settingsResponse() settingsResponse {
 			SearchIntervalMinutes: s.SearchIntervalMinutes,
 			CampaignUpdateMinutes: s.CampaignUpdateMinutes,
 			StallTimeoutMinutes:   s.StallTimeoutMinutes,
+			IdleBadges:            s.IdleBadges,
 		}
 		r = settingsResponse{Games: []categoryDTO{}, BadgeChannels: []badgeChannelDTO{}, PointsChannels: []pointsChannelDTO{}}
 		for _, c := range s.BadgeChannels {
@@ -655,6 +656,10 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 		s.PriorityMode = u.PriorityMode
 		s.Priority = names(u.Priority)
 		s.Exclude = settings.SortedSet(names(u.Exclude))
+		if u.IdleBadges != nil {
+			s.IdleBadges = *u.IdleBadges
+			s.IdleBadges.Normalize()
+		}
 		a.inventoryRev++
 		a.saveSettings()
 		switch {
