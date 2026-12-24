@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
+	"github.com/rakijah/autolurk/internal/settings"
 	"github.com/rakijah/autolurk/internal/twitch"
 )
 
@@ -147,5 +148,22 @@ func TestSearchFilters(t *testing.T) {
 				t.Errorf("filters = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPreviousBadges(t *testing.T) {
+	m := newTestMiner(t)
+	add := func(id string, channel int64, badge bool) *model.Campaign {
+		c := testCampaign(t, m, id, -channel, true)
+		c.IsChannelBadge = badge
+		c.AllowedChannels = []*model.Channel{model.UserChannel(channel, id, "")}
+		return c
+	}
+	listed := add("listed", 1, true)
+	add("removed", 2, true)
+	add("other", 1, false)
+	m.Settings.BadgeChannels = []settings.ChannelEntry{{ID: 1}}
+	if got := m.previousBadges(); !slices.Equal(got, []*model.Campaign{listed}) {
+		t.Errorf("kept %v, want only %v", got, listed)
 	}
 }

@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format is based on 
 - "Only use channels that list the drop" no longer interrupts campaigns that only one channel can earn
 - Just Chatting drops are mined when there is also a sitewide reward
 - Live updates from Twitch wait before reconnecting when the connection is closed right away
+- Channel badges stay available when Twitch fails to answer during a campaign update
 
 ## [2.1.0] - 2026-12-24
 
