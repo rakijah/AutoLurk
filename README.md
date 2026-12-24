@@ -1,4 +1,7 @@
-# AutoLurk
+<h1 align="center">
+  <img src="src/AutoLurk.Client/public/icon.svg" alt="" width="48" height="48" align="absmiddle">
+  AutoLurk
+</h1>
 
 AutoLurk watches Twitch streams for you in the background and earns channel points, watch streaks and drops. It runs as a Docker container with a web interface.
 
