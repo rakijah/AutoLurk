@@ -88,6 +88,24 @@ func TestIdleBadgesNormalize(t *testing.T) {
 	}
 }
 
+func TestStartedBadges(t *testing.T) {
+	now := time.Now()
+	s := Default()
+	for id, endsAt := range map[string]time.Time{"ended": now.Add(-time.Hour), "a": now.Add(time.Hour), "b": now.Add(time.Hour)} {
+		if !s.AddStartedBadge(StartedBadge{CampaignID: id, EndsAt: endsAt}) {
+			t.Errorf("%s wasn't added", id)
+		}
+	}
+	if s.AddStartedBadge(StartedBadge{CampaignID: "a", EndsAt: now.Add(time.Hour)}) {
+		t.Error("a was added twice")
+	}
+	s.DropEndedBadges(now)
+	s.RemoveStartedBadge("b")
+	if len(s.StartedBadges) != 1 || s.StartedBadges[0].CampaignID != "a" {
+		t.Errorf("started badges = %v, want only a", s.StartedBadges)
+	}
+}
+
 func TestSortedSet(t *testing.T) {
 	set := SortedSet([]string{"c", "a"})
 	if !Add(&set, "b") || Add(&set, "b") || strings.Join(set, "") != "abc" || !Contains(set, "c") {

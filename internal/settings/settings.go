@@ -69,6 +69,28 @@ type Settings struct {
 	// Badges that had their channel on the channel badges list. They don't add it again.
 	SeenBadges []SeenBadge `json:"seenBadges"`
 	IdleBadges IdleBadges  `json:"idleBadges"`
+	// Badges that were started while idle, to continue them later.
+	StartedBadges []StartedBadge `json:"startedBadges"`
+}
+
+// StartedBadge is a channel badge with some of its minutes watched.
+type StartedBadge struct {
+	CampaignID string       `json:"campaignId"`
+	Channel    ChannelEntry `json:"channel"`
+	EndsAt     time.Time    `json:"endsAt"`
+}
+
+// AddStartedBadge returns true if the badge was missing.
+func (s *Settings) AddStartedBadge(badge StartedBadge) bool {
+	if slices.ContainsFunc(s.StartedBadges, func(b StartedBadge) bool { return b.CampaignID == badge.CampaignID }) {
+		return false
+	}
+	s.StartedBadges = append(s.StartedBadges, badge)
+	return true
+}
+
+func (s *Settings) RemoveStartedBadge(campaignID string) {
+	s.StartedBadges = slices.DeleteFunc(s.StartedBadges, func(b StartedBadge) bool { return b.CampaignID == campaignID })
 }
 
 // IdleBadges are the options for earning channel badges while there is nothing else to watch.
@@ -234,6 +256,7 @@ func (s *Settings) BadgeEnd(channelID int64) (time.Time, bool) {
 // DropEndedBadges forgets the badges that ended.
 func (s *Settings) DropEndedBadges(now time.Time) {
 	s.SeenBadges = slices.DeleteFunc(s.SeenBadges, func(b SeenBadge) bool { return !b.EndsAt.IsZero() && b.EndsAt.Before(now) })
+	s.StartedBadges = slices.DeleteFunc(s.StartedBadges, func(b StartedBadge) bool { return b.EndsAt.Before(now) })
 }
 
 // ForgetSeenBadges lets the badges of the channel add it to the channel badges again.
