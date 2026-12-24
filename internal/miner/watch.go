@@ -505,7 +505,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 		if err := m.sleep(ctx, remaining(15*time.Second, started)); err != nil {
 			return err
 		}
-		if m.primaryReason != ReasonBadge && m.progress.minuteAlmostDone() {
+		if m.watching == ch && m.primaryReason != ReasonBadge && m.progress.minuteAlmostDone() {
 			if err := m.estimateProgress(ctx, ch); err != nil {
 				if canceled(ctx) {
 					return ctx.Err()

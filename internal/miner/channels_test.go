@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
@@ -149,6 +150,40 @@ func TestSearchFilters(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNoProgressCheckAfterStop(t *testing.T) {
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		tw := twitch.NewClient(twitch.AndroidApp, twitch.NewLogin(), &twitch.SessionStore{}, func(string) {})
+		defer tw.Close()
+		ch := model.UserChannel(1, "one", "One")
+		live(ch, 100)
+		ch.Stream.StreamURL = closed.URL
+		m.Do(func() {
+			m.tw = tw
+			m.watch(ch, ReasonPoints, nil, ReasonNone)
+			m.lastPointsRefresh = time.Now()
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			m.lock()
+			defer m.mu.Unlock()
+			done <- m.watchLoop(ctx)
+		}()
+		time.Sleep(10 * time.Second)
+		m.Do(func() {
+			// Without a client, a request panics.
+			m.tw = nil
+			m.stopWatching()
+		})
+		time.Sleep(time.Minute)
+		cancel()
+		<-done
+	})
 }
 
 func TestPreviousBadges(t *testing.T) {

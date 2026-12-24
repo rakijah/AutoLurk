@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format is based on 
 - Just Chatting drops are mined when there is also a sitewide reward
 - Live updates from Twitch wait before reconnecting when the connection is closed right away
 - Channel badges stay available when Twitch fails to answer during a campaign update
+- Pausing no longer counts another minute on the drop that was watched
 
 ## [2.1.0] - 2026-12-24
 
