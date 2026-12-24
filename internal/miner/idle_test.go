@@ -25,6 +25,7 @@ type fakeIdle struct {
 	minutes     int
 	repeats     int
 	progressErr error
+	blocked     map[string]bool
 	offline     bool
 	onStream    func()
 	recommended []string
@@ -67,6 +68,13 @@ func (f *fakeIdle) progress(_ context.Context, channelID int64) (channelProgress
 		}}}}, &out)
 	}
 	return out, nil
+}
+
+func (f *fakeIdle) playback(_ context.Context, login string) (playbackToken, error) {
+	if f.blocked[login] {
+		return playbackToken{Value: `{"authorization":{"forbidden":true,"reason":"CHANNEL_RESTRICTED_BANNED_USER"},"channel":"x"}`}, nil
+	}
+	return playbackToken{Value: `{"authorization":{"forbidden":false,"reason":""},"channel":"x"}`}, f.failing[login]
 }
 
 func (f *fakeIdle) stream(context.Context, *model.Channel) (*model.LiveStream, error) {
@@ -195,6 +203,45 @@ func TestIdleBadgeSkipsUnearnable(t *testing.T) {
 	if got := findIdle(t, m, f); got != 2 {
 		t.Errorf("channel = %d, want 2, whose remaining minutes fit", got)
 	}
+}
+
+func TestIdleBadgeSkipsBlocked(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Categories = []string{"Art"}
+	m.Settings.AddStartedBadge(settings.StartedBadge{
+		CampaignID: "1", Channel: settings.ChannelEntry{ID: 1, Login: "channel1"}, EndsAt: time.Now().Add(time.Hour),
+	})
+	f := newFakeIdle(t, 1, 2, 3, 4)
+	f.live["Art"] = []int64{2, 3, 4}
+	f.blocked = map[string]bool{"channel1": true, "channel2": true}
+	f.failing["channel3"] = &twitch.GQLError{Message: "failed"}
+	if got := findIdle(t, m, f); got != 4 {
+		t.Errorf("channel = %d, want the first one that can be watched", got)
+	}
+	f.failing["channel4"] = errors.New("no connection")
+	if _, err := m.findIdleBadge(t.Context(), f); err == nil {
+		t.Error("the connection error was lost")
+	}
+}
+
+func TestPlaybackForbidden(t *testing.T) {
+	for _, value := range []string{"", "x", `{"channel":"x"}`, `{"authorization":{"forbidden":false,"reason":""}}`} {
+		if _, forbidden := (playbackToken{Value: value}).forbidden(); forbidden {
+			t.Errorf("%q counts as forbidden", value)
+		}
+	}
+}
+
+func TestIdleBadgeStreamRefused(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		m.streamRefused(m.watching)
+		m.switchChannel()
+		m.stopWatching()
+		idleFor(t, m, idleCheckInterval)
+		wantIdleChannel(t, m, 2)
+	})
 }
 
 func TestIdleBadgeContinuesStarted(t *testing.T) {

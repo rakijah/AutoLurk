@@ -205,28 +205,46 @@ func parseError(text []byte) (message string, ok bool) {
 	return "", true
 }
 
-type playbackTokenData struct {
-	Token *struct {
-		Value     string `json:"value"`
-		Signature string `json:"signature"`
-	} `json:"streamPlaybackAccessToken"`
+type playbackToken struct {
+	Value     string `json:"value"`
+	Signature string `json:"signature"`
+}
+
+// forbidden returns why the account may not watch the channel, like CHANNEL_RESTRICTED_BANNED_USER.
+func (t playbackToken) forbidden() (reason string, ok bool) {
+	var value struct {
+		Authorization struct {
+			Forbidden bool   `json:"forbidden"`
+			Reason    string `json:"reason"`
+		} `json:"authorization"`
+	}
+	if json.Unmarshal([]byte(t.Value), &value) != nil {
+		return "", false
+	}
+	return value.Authorization.Reason, value.Authorization.Forbidden
+}
+
+func (m *Miner) fetchPlaybackToken(ctx context.Context, login string) (playbackToken, error) {
+	data, err := m.gql1(ctx, twitch.PlaybackAccessToken.With(twitch.Vars{"login": login}))
+	if err != nil {
+		return playbackToken{}, err
+	}
+	out, _ := twitch.Decode[struct {
+		Token playbackToken `json:"streamPlaybackAccessToken"`
+	}](data)
+	return out.Token, nil
 }
 
 func (m *Miner) getStreamURL(ctx context.Context, ch *model.Channel, stream *model.LiveStream) (string, error) {
 	if stream.StreamURL != "" {
 		return stream.StreamURL, nil
 	}
-	data, err := m.gql1(ctx, twitch.PlaybackAccessToken.With(twitch.Vars{"login": ch.Login}))
+	token, err := m.fetchPlaybackToken(ctx, ch.Login)
 	if err != nil {
 		return "", err
 	}
-	token, _ := twitch.Decode[playbackTokenData](data)
-	var value, signature string
-	if token.Token != nil {
-		value, signature = token.Token.Value, token.Token.Signature
-	}
 	playlist := fmt.Sprintf("https://usher.ttvnw.net/api/channel/hls/%s.m3u8?sig=%s&token=%s",
-		ch.Login, escapeData(signature), escapeData(value))
+		ch.Login, escapeData(token.Signature), escapeData(token.Value))
 	tw := m.tw
 	var resp *twitch.Response
 	if err := m.unlocked(ctx, func() (err error) {
@@ -237,7 +255,7 @@ func (m *Miner) getStreamURL(ctx context.Context, ch *model.Channel, stream *mod
 	}
 	if message, ok := parseError(resp.Body); ok {
 		m.logf("Stream URL get error: %q", message)
-		m.setOffline(ch)
+		m.streamRefused(ch)
 		return "", nil
 	}
 	lines := strings.Split(strings.TrimSpace(string(resp.Body)), "\n")
@@ -247,6 +265,14 @@ func (m *Miner) getStreamURL(ctx context.Context, ch *model.Channel, stream *mod
 	}
 	stream.StreamURL = last
 	return last, nil
+}
+
+// streamRefused treats the channel as offline. The search for an idle badge skips it for a while.
+func (m *Miner) streamRefused(ch *model.Channel) {
+	if b := m.idle.badge; b != nil && b.channel == ch {
+		m.stalled[ch.ID] = time.Now().Add(stallSkip)
+	}
+	m.setOffline(ch)
 }
 
 func escapeData(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }

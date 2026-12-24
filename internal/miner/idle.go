@@ -82,6 +82,7 @@ type idleSource interface {
 	streams(ctx context.Context, category string) ([]model.UserData, error)
 	badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error)
 	progress(ctx context.Context, channelID int64) (channelProgressResponse, error)
+	playback(ctx context.Context, login string) (playbackToken, error)
 	// stream returns nil if the channel is offline.
 	stream(ctx context.Context, ch *model.Channel) (*model.LiveStream, error)
 }
@@ -142,6 +143,10 @@ func (t twitchIdle) badges(ctx context.Context, channelIDs []string) (ownedCampa
 
 func (t twitchIdle) progress(ctx context.Context, channelID int64) (channelProgressResponse, error) {
 	return t.m.channelProgress(ctx, channelID)
+}
+
+func (t twitchIdle) playback(ctx context.Context, login string) (playbackToken, error) {
+	return t.m.fetchPlaybackToken(ctx, login)
 }
 
 func (t twitchIdle) stream(ctx context.Context, ch *model.Channel) (*model.LiveStream, error) {
@@ -505,9 +510,24 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 				m.noteStartedBadge(c)
 				m.earnedBadges[c.ID] = true
 			}
-			if c.CanFinish() {
-				return &idleBadge{user: user, campaign: c}, nil
+			if !c.CanFinish() {
+				continue
 			}
+			token, err := src.playback(ctx, user.Login)
+			if err != nil {
+				if !isGQLError(err) {
+					return nil, err
+				}
+				m.logf("Playback unavailable for %s: %v", user.Login, err)
+				break
+			}
+			// Channels can block banned accounts from watching.
+			if reason, forbidden := token.forbidden(); forbidden {
+				m.logf("Skipping %s, which can't be watched: %s", user.Login, reason)
+				m.stalled[int64(user.ID)] = time.Now().Add(stallSkip)
+				break
+			}
+			return &idleBadge{user: user, campaign: c}, nil
 		}
 	}
 	return nil, nil
