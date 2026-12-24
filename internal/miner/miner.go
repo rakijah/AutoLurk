@@ -210,6 +210,7 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 	m.points = newChannelPoints(m)
 	m.outside = newOutsideWatching()
 	m.idle.source = twitchIdle{m}
+	m.idle.skipped = map[int64]time.Time{}
 	m.Login.OnUpdate = func() {
 		m.lock()
 		defer m.mu.Unlock()

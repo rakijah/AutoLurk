@@ -270,7 +270,7 @@ func (m *Miner) getStreamURL(ctx context.Context, ch *model.Channel, stream *mod
 // streamRefused treats the channel as offline. The search for an idle badge skips it for a while.
 func (m *Miner) streamRefused(ch *model.Channel) {
 	if b := m.idle.badge; b != nil && b.channel == ch {
-		m.stalled[ch.ID] = time.Now().Add(stallSkip)
+		m.skipIdle(ch.ID)
 	}
 	m.setOffline(ch)
 }

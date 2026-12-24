@@ -1,6 +1,7 @@
 package miner
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -18,7 +19,9 @@ const (
 	idleDelay = 6 * time.Minute
 	// How long to wait after a search without a result.
 	idleSearchInterval = 30 * time.Minute
-	idlePollInterval   = 3 * time.Minute
+	// How long to wait after a search that failed.
+	idleRetryInterval = 5 * time.Minute
+	idlePollInterval  = 3 * time.Minute
 	// Twitch reports watched minutes a little late.
 	idleReportDelay = 5 * time.Minute
 )
@@ -69,6 +72,8 @@ type idleState struct {
 	// noOutsideSince is when the last outside stream ended or AutoLurk started to look for one.
 	noOutsideSince time.Time
 	nextSearch     time.Time
+	// skipped are the channels to leave out of the search until the given time.
+	skipped map[int64]time.Time
 	// badge is the one to watch, nil if there is none.
 	badge *idleBadge
 	// waiting are the badges no longer watched that Twitch hasn't given yet.
@@ -194,18 +199,23 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 	}
 	m.idle.nextSearch = now.Add(idleSearchInterval)
 	badge, err := m.findIdleBadge(ctx, m.idle.source)
-	if badge == nil || err != nil {
+	if err != nil {
+		m.idle.nextSearch = time.Now().Add(idleRetryInterval)
 		return err
+	}
+	if badge == nil {
+		return nil
 	}
 	user := badge.user
 	badge.channel = model.UserChannel(int64(user.ID), user.Login, user.DisplayName)
 	stream, err := m.idle.source.stream(ctx, badge.channel)
 	if err != nil {
+		m.idle.nextSearch = time.Now().Add(idleRetryInterval)
 		return err
 	}
 	m.idle.nextSearch = time.Time{}
 	if stream == nil {
-		m.stalled[badge.channel.ID] = time.Now().Add(stallSkip)
+		m.skipIdle(badge.channel.ID)
 		return nil
 	}
 	// Something else may have come up during the search.
@@ -290,7 +300,7 @@ func (m *Miner) trackIdleBadge(ctx context.Context) error {
 		m.stopIdleBadge()
 	case time.Since(b.progressAt) >= m.Settings.StallTimeout()+idlePollInterval:
 		m.printf("No badge progress on %s, looking for another channel", b.channel.Name())
-		m.stalled[b.channel.ID] = time.Now().Add(stallSkip)
+		m.skipIdle(b.channel.ID)
 		m.stopIdleBadge()
 	}
 	return err
@@ -352,6 +362,9 @@ func (m *Miner) finishIdleBadge(c *model.Campaign) {
 	m.channelsChanged()
 }
 
+// skipIdle leaves the channel out of the search for a while. It can still be watched for drops.
+func (m *Miner) skipIdle(channelID int64) { m.idle.skipped[channelID] = time.Now().Add(stallSkip) }
+
 func (m *Miner) stopIdleBadge() {
 	m.stopWatching()
 	m.requestSwitch()
@@ -401,16 +414,18 @@ func interleave(lists [][]model.UserData) []model.UserData {
 }
 
 // findIdleBadge returns a badge that was already started, or else the first one that can be earned in the order of
-// the categories. It returns nil if there is none.
+// the categories. It returns nil if there is none. A failed badge lookup is only returned if no other badge was found.
 func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, error) {
 	var started []model.UserData
 	for _, b := range m.Settings.StartedBadges {
 		c := b.Channel
 		started = append(started, model.UserData{ID: twitch.Int(c.ID), Login: c.Login, DisplayName: c.Name, ProfileImageURL: c.AvatarURL})
 	}
-	if badge, err := m.pickIdleBadge(ctx, src, started); badge != nil || err != nil {
+	badge, err := m.pickIdleBadge(ctx, src, started)
+	if badge != nil || err != nil && !isGQLError(err) {
 		return badge, err
 	}
+	failed := err
 	categories, err := m.idleCategories(ctx, src)
 	if err != nil {
 		return nil, err
@@ -432,11 +447,13 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 				users = append(users, u)
 			}
 		}
-		if badge, err := m.pickIdleBadge(ctx, src, users); badge != nil || err != nil {
+		badge, err := m.pickIdleBadge(ctx, src, users)
+		if badge != nil || err != nil && !isGQLError(err) {
 			return badge, err
 		}
+		failed = cmp.Or(failed, err)
 	}
-	return nil, nil
+	return nil, failed
 }
 
 // idleCategories returns the categories to search, without the ones on the blacklist.
@@ -466,8 +483,9 @@ func (m *Miner) idleCategories(ctx context.Context, src idleSource) ([]string, e
 func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model.UserData) (*idleBadge, error) {
 	var ids []string
 	for _, u := range users {
-		if !m.stalled[int64(u.ID)].After(time.Now()) {
-			ids = append(ids, idString(int64(u.ID)))
+		id, now := int64(u.ID), time.Now()
+		if !m.stalled[id].After(now) && !m.idle.skipped[id].After(now) {
+			ids = append(ids, idString(id))
 		}
 	}
 	if len(ids) == 0 {
@@ -524,7 +542,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 			// Channels can block banned accounts from watching.
 			if reason, forbidden := token.forbidden(); forbidden {
 				m.logf("Skipping %s, which can't be watched: %s", user.Login, reason)
-				m.stalled[int64(user.ID)] = time.Now().Add(stallSkip)
+				m.skipIdle(int64(user.ID))
 				break
 			}
 			return &idleBadge{user: user, campaign: c}, nil

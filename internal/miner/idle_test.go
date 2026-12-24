@@ -44,6 +44,9 @@ func (f *fakeIdle) streams(_ context.Context, category string) ([]model.UserData
 
 func (f *fakeIdle) badges(_ context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
 	var out ownedCampaignsResponse
+	if err := f.failing["badges "+channelIDs[0]]; err != nil {
+		return out, err
+	}
 	list := []map[string]any{}
 	for _, s := range channelIDs {
 		id, _ := strconv.ParseInt(s, 10, 64)
@@ -84,7 +87,7 @@ func (f *fakeIdle) stream(context.Context, *model.Channel) (*model.LiveStream, e
 	if f.offline {
 		return nil, nil
 	}
-	return &model.LiveStream{BroadcastID: 1}, nil
+	return &model.LiveStream{BroadcastID: 1}, f.failing["stream"]
 }
 
 func (f *fakeIdle) convert(from, to any) {
@@ -175,6 +178,40 @@ func TestIdleBadgeErrors(t *testing.T) {
 	}
 }
 
+func TestIdleBadgeLookupFails(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Categories = []string{"Art", "Retro"}
+	f := newFakeIdle(t, 1, 2)
+	f.live = map[string][]int64{"Art": {1}, "Retro": {2}}
+	f.failing["badges 1"] = &twitch.GQLError{Message: "failed"}
+	if got := findIdle(t, m, f); got != 2 {
+		t.Errorf("channel = %d, want the one of the next category", got)
+	}
+	delete(f.campaigns, 2)
+	if _, err := m.findIdleBadge(t.Context(), f); err == nil {
+		t.Error("the failed lookup counts as a search without a result")
+	}
+}
+
+func TestIdleBadgeRetriesFailedSearch(t *testing.T) {
+	for _, failing := range []string{"badges 1", "stream"} {
+		t.Run(failing, func(t *testing.T) {
+			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+				src.failing[failing] = &twitch.GQLError{Message: "failed"}
+				m.idle.noOutsideSince = time.Now().Add(-idleDelay)
+				if err := m.checkIdle(t.Context()); err == nil {
+					t.Fatal("the search didn't fail")
+				}
+				delete(src.failing, failing)
+				idleFor(t, m, idleRetryInterval-time.Minute)
+				wantIdleChannel(t, m, 0)
+				idleFor(t, m, 2*time.Minute)
+				wantIdleChannel(t, m, 1)
+			})
+		})
+	}
+}
+
 func TestIdleBadgeSkipsUnearnable(t *testing.T) {
 	m := newTestMiner(t)
 	m.Settings.IdleBadges.Categories = []string{"Art"}
@@ -236,11 +273,15 @@ func TestIdleBadgeStreamRefused(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
-		m.streamRefused(m.watching)
+		ch := m.watching
+		m.streamRefused(ch)
 		m.switchChannel()
 		m.stopWatching()
 		idleFor(t, m, idleCheckInterval)
 		wantIdleChannel(t, m, 2)
+		if m.stalled[ch.ID].After(time.Now()) {
+			t.Error("the channel can't be watched for drops")
+		}
 	})
 }
 
@@ -670,7 +711,7 @@ func TestIdleBadgeStallsWithoutAnswers(t *testing.T) {
 			_ = m.trackIdleBadge(t.Context())
 		}
 		wantIdleChannel(t, m, 0)
-		if !m.stalled[1].After(time.Now()) {
+		if !m.idle.skipped[1].After(time.Now()) {
 			t.Error("the channel isn't skipped")
 		}
 	})
