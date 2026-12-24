@@ -128,6 +128,11 @@ func (b *IdleBadges) Normalize() {
 	b.Categories = cleaned(b.Categories, strings.TrimSpace)
 }
 
+func (b IdleBadges) Equal(o IdleBadges) bool {
+	return b.Enabled == o.Enabled && b.MatchAllTags == o.MatchAllTags && b.RecommendedCategories == o.RecommendedCategories &&
+		slices.Equal(b.Languages, o.Languages) && slices.Equal(b.Tags, o.Tags) && slices.Equal(b.Categories, o.Categories)
+}
+
 // cleaned applies clean to the values and drops empty ones and duplicates, ignoring case.
 func cleaned(values []string, clean func(string) string) []string {
 	out := []string{}

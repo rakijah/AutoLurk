@@ -657,8 +657,12 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 		s.Priority = names(u.Priority)
 		s.Exclude = settings.SortedSet(names(u.Exclude))
 		if u.IdleBadges != nil {
-			s.IdleBadges = *u.IdleBadges
-			s.IdleBadges.Normalize()
+			idle := *u.IdleBadges
+			idle.Normalize()
+			if !idle.Equal(s.IdleBadges) {
+				s.IdleBadges = idle
+				m.ApplyIdleSettings()
+			}
 		}
 		a.inventoryRev++
 		a.saveSettings()
