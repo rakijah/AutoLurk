@@ -394,8 +394,9 @@
       <h2>Idle channel badges</h2>
       {@render idleOption('enabled', 'Mine channel badges while idle')}
       <p class="small muted">
-        After 6 minutes with nothing else to watch, and no stream open outside AutoLurk, a live channel with a watch badge
-        is searched and watched until its badge is earned. Drops, streaks and channel points come first.
+        Once there is nothing else to watch, a live channel with a watch badge is searched and watched until its badge is
+        earned. Drops, streaks and channel points come first. After a start, a pause or a stream open outside AutoLurk, the
+        search waits 6 minutes.
       </p>
       {#if idle.enabled && idle.categories.length === 0 && !idle.recommendedCategories}
         <p class="small warn">Add a category or turn on recommended categories, or nothing is searched.</p>
