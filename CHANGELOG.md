@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format is based on 
 - Progress on one drop no longer changes the minutes of claimed drops and of drops that can't be earned yet
 - "Only use channels that list the drop" no longer interrupts campaigns that only one channel can earn
 - Just Chatting drops are mined when there is also a sitewide reward
+- Live updates from Twitch wait before reconnecting when the connection is closed right away
 
 ## [2.1.0] - 2026-12-24
 
