@@ -81,6 +81,9 @@ func (p *PointsChannel) updateStreak() {
 	resumed := !p.offlineAt.IsZero() && time.Since(p.offlineAt) < streakRestartGap
 	p.offlineAt = time.Time{}
 	if broadcast == p.streakBroadcast {
+		if p.Streak == StreakMissed || p.Streak == StreakUnknown {
+			p.Streak = StreakPending
+		}
 		return
 	}
 	p.streakBroadcast = broadcast

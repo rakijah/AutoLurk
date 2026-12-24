@@ -82,6 +82,39 @@ func TestStreakStateMachine(t *testing.T) {
 	}
 }
 
+func TestStreakAfterInterruption(t *testing.T) {
+	ch := model.UserChannel(1, "one", "One")
+	p := newPointsChannel(ch)
+	live(ch, 100)
+	p.updateStreak()
+	p.addWatched(5 * time.Minute)
+
+	// The same broadcast is live again, whatever the time in between.
+	ch.Stream = nil
+	p.updateStreak()
+	p.offlineAt = time.Now().Add(-time.Hour)
+	live(ch, 100)
+	p.updateStreak()
+	if p.Streak != StreakPending || p.streakWatched != 5*time.Minute {
+		t.Errorf("streak = %v after watching %v, want pending after 5m", p.Streak, p.streakWatched)
+	}
+
+	p.setStreaksDisabled(true)
+	p.setStreaksDisabled(false)
+	if p.Streak != StreakPending {
+		t.Errorf("streak = %v after enabling streaks again, want pending", p.Streak)
+	}
+
+	p.onStreakEarned()
+	ch.Stream = nil
+	p.updateStreak()
+	live(ch, 100)
+	p.updateStreak()
+	if p.Streak != StreakEarned {
+		t.Errorf("streak = %v, want it to stay earned", p.Streak)
+	}
+}
+
 func TestCheckedStreakLimit(t *testing.T) {
 	ch := model.UserChannel(1, "one", "")
 	p := newPointsChannel(ch)

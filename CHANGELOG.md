@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Fixed
 
 - A stream server that doesn't answer no longer stops AutoLurk from watching other channels
+- A watch streak is still earned when the stream was only interrupted for a short time
 
 ## [2.1.0] - 2026-12-24
 
