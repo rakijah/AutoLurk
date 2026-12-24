@@ -51,6 +51,7 @@
   let followsDialog = $state<FollowsDialog>();
 
   let saving = Promise.resolve();
+  let changes = 0;
 
   type SettingsResponse = {
     settings: Settings;
@@ -75,32 +76,30 @@
   $effect(() => {
     void revision;
     untrack(() => {
-      if (settings) get<SettingsResponse>('settings').then(showLists, () => {});
+      if (settings) reloadLists().catch(() => {});
     });
   });
+
+  async function reloadLists() {
+    let loaded: SettingsResponse;
+    let before: number;
+    // An answer from before the last change would undo it.
+    do {
+      before = changes;
+      await saving;
+      loaded = await get<SettingsResponse>('settings');
+    } while (before !== changes);
+    showLists(loaded);
+  }
 
   function showLists(loaded: SettingsResponse) {
     games = loaded.games;
     badgeChannels = loaded.badgeChannels;
     pointsChannels = loaded.pointsChannels;
     if (!settings) return;
-    // The server may have added or removed badge channels, and renamed channels.
-    const badges =
-      loaded.settings.badgeChannels.map(channelKey).join() !== settings.badgeChannels.map(channelKey).join()
-        ? loaded.settings.badgeChannels
-        : withServerInfo(settings.badgeChannels, loaded.settings.badgeChannels);
-    settings = {
-      ...settings,
-      badgeChannels: badges,
-      pointsChannels: withServerInfo(settings.pointsChannels, loaded.settings.pointsChannels),
-    };
-  }
-
-  function withServerInfo<T extends ChannelEntry>(local: T[], server: ChannelEntry[]): T[] {
-    return local.map((c) => {
-      const known = server.find((s) => s.id === c.id);
-      return known ? { ...c, login: known.login, name: known.name, avatarUrl: known.avatarUrl } : c;
-    });
+    // The server or another page may have changed the channels.
+    const { badgeChannels: badges, pointsChannels: points } = loaded.settings;
+    settings = { ...settings, badgeChannels: badges, pointsChannels: points };
   }
 
   async function findChannel(typed: string): Promise<string | { error: string }> {
@@ -187,10 +186,12 @@
     if (!settings) return;
     const next = { ...settings, ...change };
     settings = next;
+    changes++;
     saving = saving.then(async () => {
       try {
-        // Without a change the server keeps its list, which may have channels the page doesn't know yet.
-        await send('PUT', 'settings', { ...next, badgeChannels: change.badgeChannels });
+        // Without a change the server keeps its lists, which may have channels the page doesn't know yet.
+        const { badgeChannels, pointsChannels } = change;
+        await send('PUT', 'settings', { ...next, badgeChannels, pointsChannels });
       } catch (e) {
         toastError(`Saving failed: ${errorText(e)}`);
       }

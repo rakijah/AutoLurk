@@ -21,6 +21,7 @@ All notable changes to this project are documented here. The format is based on 
 - Pausing no longer counts another minute on the drop that was watched
 - A pinned reward watched on several days stays pinned while it waits for the next day
 - Error messages on the status and campaigns pages disappear once loading works again
+- Saving a setting on a page opened earlier no longer undoes changes to the channel points list
 
 ## [2.1.0] - 2026-12-24
 
