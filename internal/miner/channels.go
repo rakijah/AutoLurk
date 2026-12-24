@@ -752,6 +752,9 @@ func (m *Miner) trackedChannels(channelID int64) []*model.Channel {
 	if p := m.points.get(channelID); p != nil {
 		out = append(out, p.Channel)
 	}
+	if b := m.idle.badge; b != nil && b.channel.ID == channelID {
+		out = append(out, b.channel)
+	}
 	return out
 }
 
@@ -818,6 +821,11 @@ func (m *Miner) onChannelUpdate(ch *model.Channel, before, after *model.LiveStre
 			m.requestSwitch()
 		} else {
 			m.logf("%s goes ONLINE", ch.Name())
+		}
+	case watched && m.primaryReason == ReasonBadge:
+		if after == nil {
+			m.printf("%s goes OFFLINE, switching...", ch.Name())
+			m.requestSwitch()
 		}
 	case watched && m.dropWatching() == ch:
 		if !m.canWatch(ch) {

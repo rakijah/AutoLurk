@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
@@ -21,6 +22,9 @@ type fakeIdle struct {
 	live        map[string][]int64
 	campaigns   map[int64]model.OwnedCampaign
 	status      map[int64]string
+	minutes     int
+	offline     bool
+	onStream    func()
 	recommended []string
 	failing     map[string]error
 	searched    []string
@@ -53,10 +57,20 @@ func (f *fakeIdle) progress(_ context.Context, channelID int64) (channelProgress
 	if status := f.status[channelID]; status != "" {
 		id := f.campaigns[channelID].ID
 		f.convert(map[string]any{"channelDropCampaignsProgress": []any{map[string]any{"id": id, "rewardGroups": []any{
-			map[string]any{"id": "group-" + id, "self": map[string]any{"status": status, "currentMinutesWatched": 10}},
+			map[string]any{"id": "group-" + id, "self": map[string]any{"status": status, "currentMinutesWatched": f.minutes}},
 		}}}}, &out)
 	}
 	return out, nil
+}
+
+func (f *fakeIdle) stream(context.Context, *model.Channel) (*model.LiveStream, error) {
+	if f.onStream != nil {
+		f.onStream()
+	}
+	if f.offline {
+		return nil, nil
+	}
+	return &model.LiveStream{BroadcastID: 1}, nil
 }
 
 func (f *fakeIdle) convert(from, to any) {
@@ -80,7 +94,7 @@ func idleUsers(ids ...int64) []model.UserData {
 
 // newFakeIdle has a watch badge on each of the channels.
 func newFakeIdle(t *testing.T, badges ...int64) *fakeIdle {
-	f := &fakeIdle{t: t, live: map[string][]int64{}, campaigns: map[int64]model.OwnedCampaign{}, status: map[int64]string{}, failing: map[string]error{}}
+	f := &fakeIdle{t: t, minutes: 10, live: map[string][]int64{}, campaigns: map[int64]model.OwnedCampaign{}, status: map[int64]string{}, failing: map[string]error{}}
 	for _, id := range badges {
 		f.campaigns[id] = badgeCampaign(t, idString(id))
 	}
@@ -231,4 +245,275 @@ func TestInterleave(t *testing.T) {
 	if !slices.Equal(got, []int64{1, 4, 2, 3, 5, 6}) {
 		t.Errorf("got %v", got)
 	}
+}
+
+// idleTest runs f with a miner that has nothing to do and a badge on channels 1 and 2.
+func idleTest(t *testing.T, f func(t *testing.T, m *Miner, src *fakeIdle)) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newTestMiner(t)
+		src := newFakeIdle(t, 1, 2)
+		src.live["Art"] = []int64{1, 2}
+		m.idle.source = src
+		m.lastUpdated = time.Now()
+		m.Settings.IdleBadges = settings.IdleBadges{Enabled: true, Categories: []string{"Art"}}
+		for id, c := range src.campaigns {
+			c.StartAt = "2000-01-01T00:00:00Z"
+			src.campaigns[id] = c
+		}
+		m.Do(func() { f(t, m, src) })
+	})
+}
+
+// idleFor lets time pass with the checks of the idle loop and the switches they request.
+func idleFor(t *testing.T, m *Miner, d time.Duration) {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end); {
+		time.Sleep(idleCheckInterval)
+		if err := m.checkIdle(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if m.requested == ChannelSwitch {
+			m.requested = Idle
+			m.switchChannel()
+		}
+	}
+}
+
+// trackFor lets time pass with the progress checks of the watch loop.
+func trackFor(t *testing.T, m *Miner, d time.Duration) {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end) && m.watching != nil; {
+		time.Sleep(watchInterval)
+		if err := m.trackIdleBadge(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func wantIdleChannel(t *testing.T, m *Miner, id int64) {
+	t.Helper()
+	switch {
+	case id == 0 && m.watching != nil:
+		t.Fatalf("watching %s for %s, want nothing", m.watching.Name(), m.primaryReason)
+	case id != 0 && (m.watching == nil || m.watching.ID != id || m.primaryReason != ReasonBadge):
+		t.Fatalf("watching %v for %s, want channel %d for its badge", m.watching, m.primaryReason, id)
+	}
+}
+
+func TestIdleBadgeStartsAfterDelay(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay-time.Minute)
+		wantIdleChannel(t, m, 0)
+		idleFor(t, m, 2*time.Minute)
+		wantIdleChannel(t, m, 1)
+		if m.status != "Earning a channel badge" || m.progress.drop == nil {
+			t.Errorf("status = %q, progress = %v", m.status, m.progress.drop)
+		}
+	})
+}
+
+func TestIdleBadgeOnlyWhenAllowed(t *testing.T) {
+	for name, block := range map[string]func(m *Miner){
+		"off":     func(m *Miner) { m.Settings.IdleBadges.Enabled = false },
+		"paused":  func(m *Miner) { m.Settings.Paused = true },
+		"outside": func(m *Miner) { m.outside.addPoints(OutsideWatch{ChannelID: 9, Kind: OutsidePoints}) },
+		"started": func(m *Miner) { m.lastUpdated = time.Time{} },
+		"drop": func(m *Miner) {
+			ch := model.UserChannel(9, "nine", "Nine")
+			live(ch, 1)
+			m.watch(ch, ReasonDrop, nil, ReasonNone)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+				block(m)
+				idleFor(t, m, 20*time.Minute)
+				if m.primaryReason == ReasonBadge || len(src.searched) != 0 {
+					t.Errorf("watching for %s after searching %v", m.primaryReason, src.searched)
+				}
+			})
+		})
+	}
+}
+
+func TestIdleBadgeStopsForOutsideStream(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		m.outside.addPoints(OutsideWatch{ChannelID: 9, Kind: OutsidePoints})
+		m.switchChannel()
+		m.stopWatching()
+		wantIdleChannel(t, m, 0)
+		if m.idle.badge != nil || m.state != Idle {
+			t.Errorf("badge = %v, state = %v", m.idle.badge, m.state)
+		}
+		idleFor(t, m, outsidePointsTimeout)
+		m.expireOutside()
+		idleFor(t, m, idleDelay-time.Minute)
+		wantIdleChannel(t, m, 0)
+		idleFor(t, m, 2*time.Minute)
+		wantIdleChannel(t, m, 1)
+	})
+}
+
+func TestIdleBadgeTakeover(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		points := newPointsChannel(model.UserChannel(9, "nine", "Nine"))
+		m.points.channels = []*PointsChannel{points}
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+
+		live(points.Channel, 5)
+		m.switchChannel()
+		if m.watching != points.Channel || m.primaryReason != ReasonPoints || m.idle.badge != nil {
+			t.Fatalf("watching %v for %s, want the points channel", m.watching, m.primaryReason)
+		}
+		idleFor(t, m, 20*time.Minute)
+		if m.primaryReason != ReasonPoints {
+			t.Fatalf("watching for %s while a points channel is live", m.primaryReason)
+		}
+
+		points.Channel.Stream = nil
+		m.stopWatching()
+		idleFor(t, m, idleDelay-time.Minute)
+		wantIdleChannel(t, m, 0)
+		idleFor(t, m, 2*time.Minute)
+		wantIdleChannel(t, m, 1)
+	})
+}
+
+func TestIdleBadgeYieldsToDrop(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		// A listed channel badge is mined like a drop.
+		listed := badgeCampaign(t, "listed")
+		listed.StartAt = "2000-01-01T00:00:00Z"
+		data, _ := model.ChannelBadgeCampaign(listed, model.UserData{ID: 7, Login: "seven"})
+		c, err := model.NewCampaign(m.Settings, data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch := c.AllowedChannels[0]
+		live(ch, 5)
+		m.inventory = []*model.Campaign{c}
+		m.channels[ch.ID] = ch
+		m.channelList = []*model.Channel{ch}
+		m.channelsFetchedAt = time.Now()
+		m.updateWantedGames()
+		m.switchChannel()
+		if m.dropWatching() != ch || m.idle.badge != nil {
+			t.Errorf("watching %v for %s, want the drop", m.watching, m.primaryReason)
+		}
+	})
+}
+
+func TestIdleBadgeTakenOverDuringSearch(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.onStream = func() { m.outside.addPoints(OutsideWatch{ChannelID: 9, Kind: OutsidePoints}) }
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 0)
+		if m.idle.badge != nil {
+			t.Error("the badge was kept")
+		}
+	})
+}
+
+func TestIdleBadgeSearchInterval(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.live["Art"] = nil
+		idleFor(t, m, idleDelay+idleSearchInterval-2*time.Minute)
+		if len(src.searched) != 1 {
+			t.Errorf("searched %d times", len(src.searched))
+		}
+		m.ApplyIdleSettings()
+		idleFor(t, m, time.Minute)
+		if len(src.searched) != 2 {
+			t.Errorf("searched %d times after the settings changed", len(src.searched))
+		}
+	})
+}
+
+func TestIdleBadgeProgress(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		var claimed []string
+		m.hooks.DropClaimed = func(d *model.Drop) { claimed = append(claimed, d.ID) }
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		src.minutes = 0
+		src.status[1] = "IN_PROGRESS"
+		trackFor(t, m, time.Minute)
+		if len(m.Settings.StartedBadges) != 0 {
+			t.Error("a badge without minutes counts as started")
+		}
+		for src.minutes < 29 {
+			src.minutes += 3
+			trackFor(t, m, idlePollInterval)
+			wantIdleChannel(t, m, 1)
+			if src.minutes >= 29 {
+				break
+			}
+		}
+		if len(m.Settings.StartedBadges) != 1 || m.Settings.StartedBadges[0].Channel.ID != 1 {
+			t.Errorf("started badges = %v", m.Settings.StartedBadges)
+		}
+		src.status[1] = "CLAIMED"
+		trackFor(t, m, 2*idlePollInterval)
+		wantIdleChannel(t, m, 0)
+		if !slices.Equal(claimed, []string{"group-1"}) || len(m.Settings.StartedBadges) != 0 {
+			t.Errorf("claimed = %v, started = %v", claimed, m.Settings.StartedBadges)
+		}
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
+	})
+}
+
+func TestIdleBadgeStalls(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		trackFor(t, m, m.Settings.StallTimeout())
+		wantIdleChannel(t, m, 1)
+		trackFor(t, m, 3*idlePollInterval)
+		wantIdleChannel(t, m, 0)
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
+	})
+}
+
+func TestIdleBadgeGoesOffline(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		if got := m.trackedChannels(1); len(got) != 1 || got[0] != m.watching {
+			t.Errorf("tracked channels = %v", got)
+		}
+		m.setOffline(m.watching)
+		if m.requested != ChannelSwitch {
+			t.Error("no switch was requested")
+		}
+		src.live["Art"] = []int64{2}
+		delete(src.campaigns, 1)
+		m.requested = Idle
+		m.switchChannel()
+		m.stopWatching()
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
+	})
+}
+
+func TestIdleBadgeTurnedOff(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		m.Settings.IdleBadges.Enabled = false
+		m.ApplyIdleSettings()
+		if m.requested != ChannelSwitch {
+			t.Fatal("no switch was requested")
+		}
+		m.switchChannel()
+		if m.state != Idle || m.idle.badge != nil {
+			t.Errorf("state = %v, badge = %v", m.state, m.idle.badge)
+		}
+	})
 }

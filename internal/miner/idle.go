@@ -11,12 +11,49 @@ import (
 	"github.com/rakijah/autolurk/internal/twitch"
 )
 
-const maxRecommendedCategories = 10
+const (
+	maxRecommendedCategories = 10
+	idleCheckInterval        = 30 * time.Second
+	// A channel opened outside AutoLurk is only noticed by its watch points, which arrive about every 5 minutes.
+	idleDelay = 6 * time.Minute
+	// How long to wait after a search without a result.
+	idleSearchInterval = 30 * time.Minute
+	idlePollInterval   = 3 * time.Minute
+)
 
 // idleBadge is a channel badge to earn while there is nothing else to watch.
 type idleBadge struct {
 	user     model.UserData
 	campaign *model.Campaign
+	channel  *model.Channel
+
+	polledAt   time.Time
+	minutes    int
+	progressAt time.Time
+}
+
+func (b *idleBadge) drop() *model.Drop {
+	if d := b.campaign.FirstDrop(); d != nil {
+		return d
+	}
+	return b.campaign.Drops[0]
+}
+
+func (b *idleBadge) watchedMinutes() int {
+	minutes := 0
+	for _, d := range b.campaign.Drops {
+		minutes += d.RealCurrentMinutes
+	}
+	return minutes
+}
+
+type idleState struct {
+	source idleSource
+	// since is when everything else ended, zero while there is something to do.
+	since      time.Time
+	nextSearch time.Time
+	// badge is the one to watch, nil if there is none.
+	badge *idleBadge
 }
 
 // idleSource looks up what the search for an idle badge needs.
@@ -26,6 +63,8 @@ type idleSource interface {
 	streams(ctx context.Context, category string) ([]model.UserData, error)
 	badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error)
 	progress(ctx context.Context, channelID int64) (channelProgressResponse, error)
+	// stream returns nil if the channel is offline.
+	stream(ctx context.Context, ch *model.Channel) (*model.LiveStream, error)
 }
 
 type twitchIdle struct{ m *Miner }
@@ -84,6 +123,165 @@ func (t twitchIdle) badges(ctx context.Context, channelIDs []string) (ownedCampa
 
 func (t twitchIdle) progress(ctx context.Context, channelID int64) (channelProgressResponse, error) {
 	return t.m.channelProgress(ctx, channelID)
+}
+
+func (t twitchIdle) stream(ctx context.Context, ch *model.Channel) (*model.LiveStream, error) {
+	return t.m.getStream(ctx, ch)
+}
+
+func (m *Miner) idleLoop(ctx context.Context) error {
+	for {
+		if err := m.sleep(ctx, idleCheckInterval); err != nil {
+			return err
+		}
+		if err := m.checkIdle(ctx); err != nil {
+			if canceled(ctx) {
+				return ctx.Err()
+			}
+			m.logf("Search for an idle badge failed: %v", err)
+		}
+	}
+}
+
+// idleAllowed is true while nothing but an idle badge may be watched.
+func (m *Miner) idleAllowed() bool {
+	return m.Settings.IdleBadges.Enabled && !m.Settings.Paused && len(m.outside.current()) == 0
+}
+
+// checkIdle looks for a badge once there was nothing else to do for a while. switchChannel decides whether to watch it.
+func (m *Miner) checkIdle(ctx context.Context) error {
+	free := func() bool {
+		return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.watching == nil || m.primaryReason == ReasonBadge)
+	}
+	if !free() {
+		m.idle.since = time.Time{}
+		return nil
+	}
+	now := time.Now()
+	if m.idle.since.IsZero() {
+		m.idle.since = now
+	}
+	if m.idle.badge != nil || now.Sub(m.idle.since) < idleDelay || now.Before(m.idle.nextSearch) {
+		return nil
+	}
+	since := m.idle.since
+	m.idle.nextSearch = now.Add(idleSearchInterval)
+	badge, err := m.findIdleBadge(ctx, m.idle.source)
+	if badge == nil || err != nil {
+		return err
+	}
+	user := badge.user
+	badge.channel = model.UserChannel(int64(user.ID), user.Login, user.DisplayName)
+	stream, err := m.idle.source.stream(ctx, badge.channel)
+	if err != nil {
+		return err
+	}
+	m.idle.nextSearch = time.Time{}
+	if stream == nil {
+		m.stalled[badge.channel.ID] = time.Now().Add(stallSkip)
+		return nil
+	}
+	// Something else may have come up during the search.
+	if !free() || !m.idle.since.Equal(since) {
+		return nil
+	}
+	badge.channel.Stream = stream
+	badge.minutes = badge.watchedMinutes()
+	badge.progressAt = time.Now()
+	m.setAvatar(user.Login, user.ProfileImageURL)
+	m.idle.badge = badge
+	m.requestSwitch()
+	return nil
+}
+
+// watchIdleBadge watches the idle badge and returns false if there is none to watch.
+func (m *Miner) watchIdleBadge() bool {
+	b := m.idle.badge
+	if b == nil {
+		return false
+	}
+	if !m.idleAllowed() || !b.channel.Online() || !b.campaign.Active() {
+		m.clearIdleBadge()
+		return false
+	}
+	m.watch(b.channel, ReasonBadge, nil, ReasonNone)
+	m.displayDrop(b.drop(), false)
+	return true
+}
+
+func (m *Miner) clearIdleBadge() {
+	if b := m.idle.badge; b != nil {
+		b.channel.Remove()
+		m.idle.badge = nil
+	}
+}
+
+// ApplyIdleSettings searches again with changed settings, or stops if idle badges were turned off. Call it within Do.
+func (m *Miner) ApplyIdleSettings() {
+	m.idle.nextSearch = time.Time{}
+	if m.idle.badge != nil {
+		m.requestSwitch()
+	}
+}
+
+// trackIdleBadge updates the progress of the watched idle badge and stops watching once it is earned, has ended or
+// doesn't progress.
+func (m *Miner) trackIdleBadge(ctx context.Context) error {
+	b := m.idle.badge
+	if b == nil || time.Since(b.polledAt) < idlePollInterval {
+		return nil
+	}
+	b.polledAt = time.Now()
+	progress, err := m.idle.source.progress(ctx, b.channel.ID)
+	if err != nil {
+		return err
+	}
+	if m.idle.badge != b {
+		return nil
+	}
+	progress.applyTo(b.campaign)
+	for _, d := range b.campaign.Drops {
+		m.noteRewardClaim(d)
+	}
+	m.displayDrop(b.drop(), false)
+	if minutes := b.watchedMinutes(); minutes > b.minutes {
+		b.minutes = minutes
+		b.progressAt = time.Now()
+	}
+	switch {
+	case b.campaign.Finished():
+		m.finishIdleBadge(b)
+	case !b.campaign.Active():
+		m.stopIdleBadge()
+	case time.Since(b.progressAt) >= m.Settings.StallTimeout()+idlePollInterval:
+		if !b.campaign.CanEarn(nil, false) {
+			// All minutes are watched, Twitch just hasn't given the badge yet.
+			m.finishIdleBadge(b)
+			return nil
+		}
+		m.printf("No badge progress on %s, looking for another channel", b.channel.Name())
+		m.stalled[b.channel.ID] = time.Now().Add(stallSkip)
+		m.stopIdleBadge()
+	case b.minutes > 0:
+		if m.Settings.AddStartedBadge(settings.StartedBadge{
+			CampaignID: b.campaign.ID, Channel: m.Entry(b.user), EndsAt: b.campaign.EndsAt,
+		}) {
+			m.channelsChanged()
+		}
+	}
+	return nil
+}
+
+func (m *Miner) finishIdleBadge(b *idleBadge) {
+	m.earnedBadges[b.campaign.ID] = true
+	m.Settings.RemoveStartedBadge(b.campaign.ID)
+	m.channelsChanged()
+	m.stopIdleBadge()
+}
+
+func (m *Miner) stopIdleBadge() {
+	m.stopWatching()
+	m.requestSwitch()
 }
 
 // idleStreamVars returns the variables of each request for the streams of a category. Twitch only returns streams
