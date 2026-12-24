@@ -598,7 +598,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 	m.ctx = ctx
 	m.state, m.requested = Idle, Idle
 	m.ownAvatarFetched = false
-	m.idle.since, m.idle.nextSearch, m.idle.waiting = time.Time{}, time.Time{}, nil
+	m.idle.noOutsideSince, m.idle.nextSearch, m.idle.waiting = time.Time{}, time.Time{}, nil
 	tw := twitch.NewClient(twitch.AndroidApp, m.Login, &twitch.SessionStore{Path: m.sessionPath}, m.printUnlocked)
 	m.tw = tw
 	m.topicChannels = map[int64]bool{}

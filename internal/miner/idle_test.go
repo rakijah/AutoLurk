@@ -381,11 +381,42 @@ func TestIdleBadgeTakeover(t *testing.T) {
 
 		points.Channel.Stream = nil
 		m.stopWatching()
-		idleFor(t, m, idleDelay-time.Minute)
-		wantIdleChannel(t, m, 0)
-		idleFor(t, m, 2*time.Minute)
+		idleFor(t, m, idleCheckInterval)
 		wantIdleChannel(t, m, 1)
 	})
+}
+
+func TestIdleBadgeAfterDrop(t *testing.T) {
+	for name, outside := range map[string]*OutsideWatch{
+		"alone":        nil,
+		"outside drop": {ChannelID: 9, Kind: OutsideDrop},
+	} {
+		t.Run(name, func(t *testing.T) {
+			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+				ch := model.UserChannel(8, "eight", "Eight")
+				live(ch, 1)
+				m.watch(ch, ReasonDrop, nil, ReasonNone)
+				m.setOutsideDrop(outside)
+				idleFor(t, m, 20*time.Minute)
+
+				m.stopWatching()
+				m.state = ChannelsFetch
+				idleFor(t, m, time.Minute)
+				if len(src.searched) != 0 {
+					t.Fatal("searched while the next drop is looked up")
+				}
+				m.state = Idle
+				if outside != nil {
+					idleFor(t, m, idleDelay-2*time.Minute)
+					wantIdleChannel(t, m, 0)
+					idleFor(t, m, 2*time.Minute)
+				} else {
+					idleFor(t, m, idleCheckInterval)
+				}
+				wantIdleChannel(t, m, 1)
+			})
+		})
+	}
 }
 
 func TestIdleBadgeYieldsToDrop(t *testing.T) {

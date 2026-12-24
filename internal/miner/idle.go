@@ -66,9 +66,9 @@ func (b *idleBadge) isWaiting() bool {
 
 type idleState struct {
 	source idleSource
-	// since is when everything else ended, zero while there is something to do.
-	since      time.Time
-	nextSearch time.Time
+	// noOutsideSince is when the last outside stream ended or AutoLurk started to look for one.
+	noOutsideSince time.Time
+	nextSearch     time.Time
 	// badge is the one to watch, nil if there is none.
 	badge *idleBadge
 	// waiting are the badges no longer watched that Twitch hasn't given yet.
@@ -168,23 +168,25 @@ func (m *Miner) idleAllowed() bool {
 	return m.Settings.IdleBadges.Enabled && !m.Settings.Paused && len(m.outside.current()) == 0
 }
 
-// checkIdle looks for a badge once there was nothing else to do for a while. switchChannel decides whether to watch it.
+// checkIdle looks for a badge once there is nothing else to do and no outside stream was open for a while.
+// switchChannel decides whether to watch it.
 func (m *Miner) checkIdle(ctx context.Context) error {
 	free := func() bool {
 		return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.watching == nil || m.primaryReason == ReasonBadge)
 	}
-	if !free() {
-		m.idle.since = time.Time{}
+	if m.Settings.Paused || m.lastUpdated.IsZero() || len(m.outside.current()) > 0 {
+		m.idle.noOutsideSince = time.Time{}
 		return nil
 	}
 	now := time.Now()
-	if m.idle.since.IsZero() {
-		m.idle.since = now
+	if m.idle.noOutsideSince.IsZero() {
+		m.idle.noOutsideSince = now
 	}
-	if m.idle.badge != nil || now.Sub(m.idle.since) < idleDelay || now.Before(m.idle.nextSearch) {
+	// The state isn't Idle while the next drop is still being looked up.
+	if !free() || m.state != Idle || m.idle.badge != nil ||
+		now.Sub(m.idle.noOutsideSince) < idleDelay || now.Before(m.idle.nextSearch) {
 		return nil
 	}
-	since := m.idle.since
 	m.idle.nextSearch = now.Add(idleSearchInterval)
 	badge, err := m.findIdleBadge(ctx, m.idle.source)
 	if badge == nil || err != nil {
@@ -202,7 +204,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 		return nil
 	}
 	// Something else may have come up during the search.
-	if !free() || !m.idle.since.Equal(since) {
+	if !free() {
 		return nil
 	}
 	badge.channel.Stream = stream

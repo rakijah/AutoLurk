@@ -305,7 +305,6 @@ func (m *Miner) watch(ch *model.Channel, reason WatchReason, second *model.Chann
 	m.idleReason = ""
 	if reason != ReasonBadge {
 		m.clearIdleBadge()
-		m.idle.since = time.Time{}
 	}
 	previous, previousSecond := m.watching, m.second
 	if previous != nil {
