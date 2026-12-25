@@ -127,6 +127,28 @@ func TestStatusCheckKeepsDrops(t *testing.T) {
 	}
 }
 
+func TestFailedDropsLookupKeepsDrops(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.AvailableDropsCheck = true
+	c := testCampaign(t, m, "c1", 5, false)
+	ch := model.UserChannel(1, "one", "One")
+	c.AllowedChannels = []*model.Channel{ch}
+	user := model.StreamUser{ID: 1, Stream: &model.StreamData{ID: 100},
+		BroadcastSettings: &model.BroadcastSettings{Game: &model.GameData{ID: 5}}}
+	ch.Stream = m.nextStream(ch, user, map[int64][]string{1: {"c1"}})
+	for response, want := range map[string]bool{
+		`{"data":{"channel":{"id":"1","viewerDropCampaigns":[{"id":"c1"}]}}}`: true,
+		`{"data":{"channel":{"id":"1","viewerDropCampaigns":null}}}`:          false,
+		`{"errors":[{"message":"service timeout"}],"data":{"channel":null}}`:  true,
+		`{"errors":[{"message":"service timeout"}]}`:                          true,
+	} {
+		stream := m.nextStream(ch, user, readAvailableDrops([]jsontext.Value{jsontext.Value(response)}))
+		if stream.DropsEnabled != want {
+			t.Errorf("%s: drops enabled = %v, want %v", response, stream.DropsEnabled, want)
+		}
+	}
+}
+
 func TestSearchFilters(t *testing.T) {
 	for name, tt := range map[string]struct {
 		reward, finished, drops bool

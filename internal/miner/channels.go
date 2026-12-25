@@ -107,6 +107,11 @@ func (m *Miner) externalUpdate(ch *model.Channel, user model.StreamUser, availab
 		ch.Stream = nil
 		return
 	}
+	ch.Stream = m.nextStream(ch, user, availableDrops)
+}
+
+// nextStream reads the stream of a live channel. Without looked up campaigns it has drops if the current stream had them.
+func (m *Miner) nextStream(ch *model.Channel, user model.StreamUser, availableDrops map[int64][]string) *model.LiveStream {
 	stream := m.newStream(user)
 	if !stream.DropsEnabled {
 		if ids, ok := availableDrops[ch.ID]; ok {
@@ -115,7 +120,7 @@ func (m *Miner) externalUpdate(ch *model.Channel, user model.StreamUser, availab
 			stream.DropsEnabled = keepsDrops(ch.Stream, stream)
 		}
 	}
-	ch.Stream = stream
+	return stream
 }
 
 // keepsDrops reports whether the stream had drops at the last check and still has the same game.
@@ -154,20 +159,14 @@ func (m *Miner) getStream(ctx context.Context, ch *model.Channel) (*model.LiveSt
 	if user.Stream == nil {
 		return nil, nil
 	}
-	stream := m.newStream(*user)
-	if !stream.DropsEnabled {
-		available, err := m.anonGQL1(ctx, twitch.AvailableDrops.With(twitch.Vars{"channelID": idString(ch.ID)}))
-		if err != nil {
-			if canceled(ctx) {
-				return nil, ctx.Err()
-			}
-			m.logf("AvailableDrops GQL call failed for channel: %s", ch.Login)
-		} else {
-			data, _ := twitch.Data[availableDropsData](available)
-			stream.DropsEnabled = m.checkDropsEnabled(ch, data.campaignIDs())
+	availableDrops, err := m.lookUpDrops(ctx, []int64{ch.ID})
+	if err != nil {
+		if canceled(ctx) {
+			return nil, ctx.Err()
 		}
+		m.logf("Available drops check failed for channel: %s\n%v", ch.Login, err)
 	}
-	return stream, nil
+	return m.nextStream(ch, *user, availableDrops), nil
 }
 
 func (m *Miner) updateStream(ctx context.Context, ch *model.Channel) error {
@@ -675,13 +674,18 @@ func (m *Miner) lookUpDrops(ctx context.Context, ids []int64) (map[int64][]strin
 	if err != nil {
 		return nil, err
 	}
+	return readAvailableDrops(responses), nil
+}
+
+// readAvailableDrops returns the campaigns per channel, leaving out channels Twitch failed to answer for.
+func readAvailableDrops(responses []jsontext.Value) map[int64][]string {
 	out := map[int64][]string{}
 	for _, r := range responses {
 		if data, ok := twitch.Data[availableDropsData](r); ok && data.Channel != nil {
 			out[int64(data.Channel.ID)] = data.campaignIDs()
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]*model.StreamUser, availableDrops map[int64][]string) {
