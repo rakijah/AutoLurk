@@ -31,8 +31,8 @@ const (
 	outsidePointsTimeout = 6 * time.Minute
 	// Points can arrive a little after AutoLurk stops watching a channel.
 	recentWatch = 7 * time.Minute
-	// A page reload ends a stream for a moment.
-	reportedEndDelay = 10 * time.Second
+	// A page reload or a change of the channel ends a stream for a moment. The next one is reported after 10 seconds.
+	reportedEndDelay = 12 * time.Second
 	// A browser reports every 30 seconds while a stream is open.
 	browserTimeout = 100 * time.Second
 	// Points can arrive a little after a browser stops watching a channel.
