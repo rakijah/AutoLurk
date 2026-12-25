@@ -16,6 +16,7 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 - Earn channel points (including bonus chests and raids), watch streaks and drops automatically
 - Farm on multiple Twitch accounts at once, each with its own separate settings
 - Receive notifications via [ntfy](https://ntfy.sh)
+- An optional [browser extension](#optional-companion-browser-extension) that shows the miners' status and improves how fast streams you watch yourself are recognized
 
 ## Screenshots
 
@@ -72,6 +73,25 @@ curl -o .env https://raw.githubusercontent.com/rakijah/AutoLurk/main/.env.exampl
 
 After updating `.env`, restart the server with `docker compose up -d` to make your changes take effect.
 
+## Optional companion browser extension
+
+AutoLurk notices a stream you watch yourself by its channel points, which takes up to 6 minutes. The extension reports streams you have open to the miner to reduce this delay to a few seconds.
+
+In addition, the extension's popup menu shows the watch slots of your accounts and can pause and resume mining.
+
+### Installation
+
+The files are attached to the [latest release](https://github.com/rakijah/AutoLurk/releases/latest):
+
+- **Chrome, Edge, Brave and other Chromium browsers:** unpack `autolurk-chromium-<version>.zip` into a folder you keep. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the folder.
+- **Firefox:** open `autolurk-firefox-<version>.xpi` with Firefox.
+
+After that, click on the extension's toolbar button, then **Set up**. Enter the address of your AutoLurk server (including the port) and allow access to it if asked.
+
+### Updating
+
+The extension supports auto-updates on Firefox. If you use a Chromium-based browser, you will have to update manually: replace the contents of the folder with those of a newer release, open `chrome://extensions` and click **Reload**.
+
 ## Development
 
 ### Tech stack
@@ -96,6 +116,8 @@ npm run dev
 ```
 
 The server keeps its data in `data` in the current folder, or in the folder set with `AUTOLURK_DATA`. `npm run build` puts the frontend into `internal/server/wwwroot/dist`, which is built into the server binary. Set `AUTOLURK_WWWROOT` to a folder to serve the frontend from there instead.
+
+`npm run build:extension` builds the browser extension into `src/AutoLurk.Client/dist-extension`, with a folder for Chromium and one for Firefox.
 
 To build the Docker image locally:
 

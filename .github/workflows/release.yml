@@ -70,8 +70,60 @@ jobs:
         ${{ needs.prepare.outputs.major }}
         latest
 
+  extension:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: src/AutoLurk.Client
+    env:
+      WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+      WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: |
+          sed -i "s/\"version\": \"0.0.0\"/\"version\": \"$VERSION\"/" extension/public/manifest.json
+          grep -q "\"version\": \"$VERSION\"" extension/public/manifest.json
+          mkdir "$RUNNER_TEMP/extension"
+          zip -qr "$RUNNER_TEMP/source.zip" . -x 'node_modules/*'
+
+      - run: npm ci && npm run build:extension
+
+      - working-directory: src/AutoLurk.Client/dist-extension/chromium
+        run: zip -qr "$RUNNER_TEMP/extension/autolurk-chromium-$VERSION.zip" .
+
+      # The release goes out without the Firefox file if Mozilla doesn't sign it.
+      - if: env.WEB_EXT_API_KEY != ''
+        continue-on-error: true
+        run: |
+          npx --yes web-ext@10.10.0 sign --channel unlisted --source-dir dist-extension/firefox \
+            --artifacts-dir "$RUNNER_TEMP/signed" --upload-source-code "$RUNNER_TEMP/source.zip"
+          cd "$RUNNER_TEMP/extension"
+          file="autolurk-firefox-$VERSION.xpi"
+          mv "$RUNNER_TEMP"/signed/*.xpi "$file"
+          # Installed extensions look for updates in this file of the latest release.
+          jq -n --arg version "$VERSION" --arg hash "sha256:$(sha256sum "$file" | cut -d ' ' -f 1)" \
+            --arg link "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$file" \
+            '{addons: {"autolurk@rakijah": {updates: [{version: $version, update_link: $link, update_hash: $hash}]}}}' \
+            > firefox-updates.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension
+          path: ${{ runner.temp }}/extension/*
+          if-no-files-found: error
+
   release:
-    needs: image
+    needs: [image, extension]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -80,6 +132,11 @@ jobs:
         with:
           name: notes
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension
+          path: extension
+
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file notes.md --verify-tag
+        run: gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file notes.md --verify-tag extension/*

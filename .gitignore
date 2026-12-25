@@ -16,3 +16,6 @@ node_modules/
 
 # Built web interface
 internal/server/wwwroot/dist/
+
+# Built browser extension
+src/AutoLurk.Client/dist-extension/
