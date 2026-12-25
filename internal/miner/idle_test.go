@@ -753,6 +753,21 @@ func TestIdleBadgeRepeats(t *testing.T) {
 	})
 }
 
+func TestIdleBadgeRepeatStartsOver(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.repeats, src.minutes = 3, 20
+		src.status[1] = "IN_PROGRESS"
+		idleFor(t, m, idleDelay+time.Minute)
+		trackFor(t, m, idlePollInterval)
+		for src.minutes = 0; src.minutes < 18; src.minutes += 3 {
+			trackFor(t, m, idlePollInterval)
+			wantIdleChannel(t, m, 1)
+		}
+		trackFor(t, m, m.Settings.StallTimeout()+3*idlePollInterval)
+		wantIdleChannel(t, m, 0)
+	})
+}
+
 func TestIdleBadgeLeavesUnfinishable(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 		c := src.campaigns[1]

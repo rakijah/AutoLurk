@@ -294,7 +294,8 @@ func (m *Miner) trackIdleBadge(ctx context.Context) error {
 	}
 	if err == nil {
 		m.displayDrop(b.drop(), false)
-		if minutes := b.watchedMinutes(); minutes > b.minutes {
+		// The minutes start over with the next repeat of a badge.
+		if minutes := b.watchedMinutes(); minutes != b.minutes {
 			b.minutes = minutes
 			b.progressAt = time.Now()
 		}
