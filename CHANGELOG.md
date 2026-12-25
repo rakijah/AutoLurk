@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format is based on 
 - "Only use channels that list the drop" no longer interrupts a drop when Twitch fails to answer after a stream was updated
 - Just Chatting drops are mined when there is also a sitewide reward
 - Live updates from Twitch wait before reconnecting when the connection is closed right away
-- Channel badges stay available and pinned when Twitch fails to answer during a campaign update
+- Channel badges and sitewide rewards stay available and pinned when Twitch fails to answer during a campaign update
 - Pausing no longer counts another minute on the drop that was watched
 - A pinned reward watched on several days stays pinned while it waits for the next day
 - Error messages on the status and campaigns pages disappear once loading works again

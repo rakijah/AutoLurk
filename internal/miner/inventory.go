@@ -318,13 +318,22 @@ func (m *Miner) fetchRewardCampaigns(ctx context.Context) ([]*model.Campaign, er
 	if err != nil {
 		if isGQLError(err) {
 			m.logf("Reward campaigns unavailable: %v", err)
-			return nil, nil
+			return m.previousRewards(), nil
 		}
 		return nil, err
 	}
+	return m.readRewardCampaigns(data), nil
+}
+
+// readRewardCampaigns returns the sitewide rewards, or the known ones if Twitch left them out because of an error.
+func (m *Miner) readRewardCampaigns(data jsontext.Value) []*model.Campaign {
 	r, _ := twitch.Decode[struct {
 		Rewards []model.RewardCampaign `json:"rewardCampaignsAvailableToUser"`
 	}](data)
+	if r.Rewards == nil {
+		m.logf("Twitch didn't return the reward campaigns")
+		return m.previousRewards()
+	}
 	var out []*model.Campaign
 	for _, reward := range r.Rewards {
 		cd, ok := model.SitewideRewardCampaign(reward)
@@ -338,7 +347,18 @@ func (m *Miner) fetchRewardCampaigns(ctx context.Context) ([]*model.Campaign, er
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out
+}
+
+// previousRewards returns the known sitewide rewards.
+func (m *Miner) previousRewards() []*model.Campaign {
+	var out []*model.Campaign
+	for _, c := range m.inventory {
+		if c.IsReward && !c.IsChannelBadge {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // pollRewardProgress applies the reward progress, on the channel if given. It returns true if the channel can no

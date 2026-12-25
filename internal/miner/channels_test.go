@@ -228,6 +228,22 @@ func TestPreviousBadges(t *testing.T) {
 	}
 }
 
+func TestFailedRewardLookupKeepsRewards(t *testing.T) {
+	m := newTestMiner(t)
+	reward := testCampaign(t, m, "reward", -1, true)
+	testCampaign(t, m, "badge", -2, true).IsChannelBadge = true
+	testCampaign(t, m, "drop", 5, false)
+	for response, want := range map[string][]*model.Campaign{
+		`{"rewardCampaignsAvailableToUser":null}`: {reward},
+		`null`:                                  {reward},
+		`{"rewardCampaignsAvailableToUser":[]}`: nil,
+	} {
+		if got := m.readRewardCampaigns(jsontext.Value(response)); !slices.Equal(got, want) {
+			t.Errorf("%s: rewards = %v, want %v", response, got, want)
+		}
+	}
+}
+
 func TestPinnedRewardWaitsForNextRepeat(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(c *model.Campaign, d *model.Drop)
