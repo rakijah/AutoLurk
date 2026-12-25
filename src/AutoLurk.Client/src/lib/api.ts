@@ -1,8 +1,12 @@
 type Method = 'POST' | 'PUT' | 'DELETE';
 
 let account = '';
+let server = '';
 
 export const setApiAccount = (id: string) => (account = id);
+
+/** Sends requests to another origin than the page's. */
+export const setApiServer = (origin: string) => (server = origin);
 
 /** Requests below are for the selected account. */
 export async function get<T>(path: string): Promise<T> {
@@ -24,7 +28,7 @@ export async function sendRoot(method: Method, path: string, body?: unknown): Pr
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api/${path}`, {
+    response = await fetch(`${server}/api/${path}`, {
       method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),

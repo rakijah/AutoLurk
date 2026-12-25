@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { GripVertical, Pause, Play, Plus, Trash } from '@lucide/svelte';
+  import { GripVertical, Plus, Trash } from '@lucide/svelte';
   import AccountSlots from '../components/AccountSlots.svelte';
   import Avatar from '../components/Avatar.svelte';
+  import MiningButton from '../components/MiningButton.svelte';
   import { accounts } from '../lib/accounts.svelte';
   import { errorText } from '../lib/api';
   import { toast, toastError } from '../lib/toasts.svelte';
@@ -82,18 +83,11 @@
           </button>
           <Avatar url={account.avatarUrl} />
           <span class="name wrap">{label(account)}</span>
-          {#if account.paused || account.loggedIn}
-            {const action = $derived(account.paused ? 'Resume mining' : 'Pause mining')}
-            <button
-              class={{ primary: account.paused }}
-              aria-label="{action} for {label(account)}"
-              title={account.paused ? 'Resume mining' : 'Suspends all mining and disconnects all websockets'}
-              onclick={() => act(() => accounts.setPaused(account.id, !account.paused))}
-            >
-              {#if account.paused}<Play size={16} aria-hidden="true" />{:else}<Pause size={16} aria-hidden="true" />{/if}
-              <span class="action">{action}</span>
-            </button>
-          {/if}
+          <MiningButton
+            {account}
+            label={label(account)}
+            onclick={() => act(() => accounts.setPaused(account.id, !account.paused))}
+          />
           <button
             class="icon"
             aria-label="Remove {label(account)}"
@@ -160,10 +154,6 @@
   }
 
   @media (width < 30rem) {
-    .action {
-      display: none;
-    }
-
     .slots {
       padding-inline-start: 0;
     }

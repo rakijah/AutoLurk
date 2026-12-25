@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "AutoLurk",
+  "description": "Tells your AutoLurk server which Twitch channels you watch, and shows and pauses its mining.",
+  "version": "0.0.0",
+  "homepage_url": "https://github.com/rakijah/AutoLurk",
+  "minimum_chrome_version": "121",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": {
+    "default_title": "AutoLurk",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+  },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "content_scripts": [{ "matches": ["https://www.twitch.tv/*"], "js": ["content.js"], "run_at": "document_start" }],
+  "permissions": ["alarms", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "autolurk@rakijah",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["browsingActivity", "personallyIdentifyingInfo"] }
+    }
+  }
+}

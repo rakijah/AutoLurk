@@ -5,11 +5,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:extension": "vite build --config vite.extension.config.ts",
+    "test:extension": "node --test \"extension/test/*.test.js\"",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
   },
   "devDependencies": {
     "@lucide/svelte": "^1.96.0",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/chrome": "^0.3.10",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^6.0.3",
