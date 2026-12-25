@@ -21,6 +21,7 @@
     "gecko": {
       "id": "autolurk@rakijah",
       "strict_min_version": "140.0",
+      "update_url": "https://github.com/rakijah/AutoLurk/releases/latest/download/firefox-updates.json",
       "data_collection_permissions": { "required": ["browsingActivity", "personallyIdentifyingInfo"] }
     }
   }

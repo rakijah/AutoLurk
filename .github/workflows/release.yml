@@ -107,7 +107,14 @@ jobs:
         run: |
           npx --yes web-ext@10.10.0 sign --channel unlisted --source-dir dist-extension/firefox \
             --artifacts-dir "$RUNNER_TEMP/signed" --upload-source-code "$RUNNER_TEMP/source.zip"
-          mv "$RUNNER_TEMP"/signed/*.xpi "$RUNNER_TEMP/extension/autolurk-firefox-$VERSION.xpi"
+          cd "$RUNNER_TEMP/extension"
+          file="autolurk-firefox-$VERSION.xpi"
+          mv "$RUNNER_TEMP"/signed/*.xpi "$file"
+          # Installed extensions look for updates in this file of the latest release.
+          jq -n --arg version "$VERSION" --arg hash "sha256:$(sha256sum "$file" | cut -d ' ' -f 1)" \
+            --arg link "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$file" \
+            '{addons: {"autolurk@rakijah": {updates: [{version: $version, update_link: $link, update_hash: $hash}]}}}' \
+            > firefox-updates.json
 
       - uses: actions/upload-artifact@v7
         with:

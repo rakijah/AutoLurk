@@ -84,7 +84,7 @@ The files are attached to the [latest release](https://github.com/rakijah/AutoLu
 
 Then click the extension's toolbar button and **Set up**, enter the address of your AutoLurk server and allow access to it. Reload Twitch tabs that were already open.
 
-The extension doesn't update itself. To update it, install the file of a newer release the same way.
+Firefox updates the extension by itself. Chromium browsers don't: to update it there, replace the contents of the folder with those of a newer release and click **Reload** on `chrome://extensions`.
 
 It sends your Twitch user name and the channels you are watching to your AutoLurk server and nowhere else.
 
