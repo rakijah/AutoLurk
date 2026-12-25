@@ -439,6 +439,7 @@ func (a *Account) buildStatus() *statusDTO {
 		PointsChannels:    []channelDTO{},
 		Outside:           []outsideWatchDTO{},
 		DropPausedOutside: m.DropPausedOutside(),
+		SearchingBadge:    m.SearchingIdleBadge(),
 		Websockets:        []websocketDTO{},
 		InventoryRevision: a.inventoryRev,
 		HistoryRevision:   a.historyRev,
@@ -961,6 +962,13 @@ func (a *Account) addPointsChannel(ctx context.Context, id int64) string {
 		a.miner.RefreshInventory()
 	})
 	return ""
+}
+
+// skipIdleBadge returns false if the badge isn't being watched while idle.
+func (a *Account) skipIdleBadge(campaignID string) bool {
+	ok := false
+	a.miner.Do(func() { ok = a.miner.SkipIdleBadge(campaignID) })
+	return ok
 }
 
 // watch switches to a listed channel. It returns false if the channel can't be watched.

@@ -78,6 +78,9 @@ type idleState struct {
 	badge *idleBadge
 	// waiting are the badges no longer watched that Twitch hasn't given yet.
 	waiting []*idleBadge
+	// searchNow makes the idle loop search as soon as the miner is idle. It stays set until the search is done.
+	searchNow bool
+	wake      event
 }
 
 // idleSource looks up what the search for an idle badge needs.
@@ -160,11 +163,17 @@ func (t twitchIdle) stream(ctx context.Context, ch *model.Channel) (*model.LiveS
 
 func (m *Miner) idleLoop(ctx context.Context) error {
 	for {
-		if err := m.sleep(ctx, idleCheckInterval); err != nil {
+		woken, err := m.wait(ctx, &m.idle.wake, idleCheckInterval)
+		if err != nil {
 			return err
 		}
+		m.idle.wake.reset()
 		m.pollWaitingBadges(ctx)
-		if err := m.checkIdle(ctx); err != nil {
+		err = m.checkIdle(ctx)
+		if woken && !m.idle.wake.isSet {
+			m.idle.searchNow = false
+		}
+		if err != nil {
 			if canceled(ctx) {
 				return ctx.Err()
 			}
@@ -216,6 +225,9 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 	m.idle.nextSearch = time.Time{}
 	if stream == nil {
 		m.skipIdle(badge.channel.ID)
+		if m.idle.searchNow {
+			m.idle.wake.set()
+		}
 		return nil
 	}
 	// Something else may have come up during the search.
@@ -365,7 +377,31 @@ func (m *Miner) finishIdleBadge(c *model.Campaign) {
 // skipIdle leaves the channel out of the search for a while. It can still be watched for drops.
 func (m *Miner) skipIdle(channelID int64) { m.idle.skipped[channelID] = time.Now().Add(stallSkip) }
 
+// SkipIdleBadge never watches the badge while idle again and looks for another one. It returns false if the badge isn't
+// being watched. Call it within Do.
+func (m *Miner) SkipIdleBadge(campaignID string) bool {
+	b := m.idle.badge
+	if b == nil || b.campaign.ID != campaignID {
+		return false
+	}
+	m.Settings.AddSeenBadge(settings.SeenBadge{CampaignID: campaignID, ChannelID: b.channel.ID, EndsAt: b.campaign.EndsAt})
+	m.Settings.RemoveStartedBadge(campaignID)
+	m.printf("Skipping the channel badge of %s", b.channel.Name())
+	m.channelsChanged()
+	m.stopIdleBadge()
+	m.restartWatching()
+	return true
+}
+
+// SearchingIdleBadge is true from the end of an idle badge until another one is watched or none was found. Call it
+// within View.
+func (m *Miner) SearchingIdleBadge() bool {
+	return m.watching == nil && !m.Settings.Paused && (m.idle.searchNow || m.idle.badge != nil)
+}
+
+// stopIdleBadge stops watching the badge and looks for another one right away.
 func (m *Miner) stopIdleBadge() {
+	m.idle.searchNow = true
 	m.stopWatching()
 	m.requestSwitch()
 }
@@ -502,7 +538,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 		}
 	}
 	for _, user := range users {
-		// The badges of listed channels and the ones removed from the list have been seen.
+		// The badges of listed channels, the ones removed from the list and skipped ones have been seen.
 		for _, data := range m.newBadges(user, campaigns[user.ID]) {
 			if m.earnedBadges[data.ID] {
 				continue
