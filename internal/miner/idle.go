@@ -450,7 +450,7 @@ func interleave(lists [][]model.UserData) []model.UserData {
 }
 
 // findIdleBadge returns a badge that was already started, or else the first one that can be earned in the order of
-// the categories. It returns nil if there is none. A failed badge lookup is only returned if no other badge was found.
+// the categories. It returns nil if there is none. A failed lookup is only returned if no badge was found.
 func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, error) {
 	var started []model.UserData
 	for _, b := range m.Settings.StartedBadges {
@@ -463,9 +463,10 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 	}
 	failed := err
 	categories, err := m.idleCategories(ctx, src)
-	if err != nil {
+	if err != nil && !isGQLError(err) {
 		return nil, err
 	}
+	failed = cmp.Or(failed, err)
 	checked := map[twitch.Int]bool{}
 	for _, category := range categories {
 		found, err := src.streams(ctx, category)
@@ -474,6 +475,7 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 				return nil, err
 			}
 			m.logf("Streams for idle badges unavailable in %s: %v", category, err)
+			failed = cmp.Or(failed, err)
 			continue
 		}
 		var users []model.UserData
@@ -492,9 +494,11 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 	return nil, failed
 }
 
-// idleCategories returns the categories to search, without the ones on the blacklist.
+// idleCategories returns the categories to search, without the ones on the blacklist. The ones from the settings are
+// also returned if looking up the recommended ones failed.
 func (m *Miner) idleCategories(ctx context.Context, src idleSource) ([]string, error) {
 	names := slices.Clone(m.Settings.IdleBadges.Categories)
+	var failed error
 	if m.Settings.IdleBadges.RecommendedCategories {
 		recommended, err := src.recommendedCategories(ctx)
 		if err != nil {
@@ -502,6 +506,7 @@ func (m *Miner) idleCategories(ctx context.Context, src idleSource) ([]string, e
 				return nil, err
 			}
 			m.logf("Recommended categories unavailable: %v", err)
+			failed = err
 		}
 		names = append(names, recommended...)
 	}
@@ -512,10 +517,11 @@ func (m *Miner) idleCategories(ctx context.Context, src idleSource) ([]string, e
 			out = append(out, name)
 		}
 	}
-	return out, nil
+	return out, failed
 }
 
-// pickIdleBadge returns the badge of the first user that has one that can still be earned.
+// pickIdleBadge returns the badge of the first user that has one that can still be earned. A failed lookup is only
+// returned if no badge was found.
 func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model.UserData) (*idleBadge, error) {
 	var ids []string
 	for _, u := range users {
@@ -537,6 +543,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 			campaigns[o.Channel.ID] = o.Campaigns
 		}
 	}
+	var failed error
 	for _, user := range users {
 		// The badges of listed channels, the ones removed from the list and skipped ones have been seen.
 		for _, data := range m.newBadges(user, campaigns[user.ID]) {
@@ -557,6 +564,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 					return nil, err
 				}
 				m.logf("Badge progress unavailable for %s: %v", user.Login, err)
+				failed = cmp.Or(failed, err)
 				continue
 			}
 			progress.applyTo(c)
@@ -573,6 +581,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 					return nil, err
 				}
 				m.logf("Playback unavailable for %s: %v", user.Login, err)
+				failed = cmp.Or(failed, err)
 				break
 			}
 			// Channels can block banned accounts from watching.
@@ -584,7 +593,7 @@ func (m *Miner) pickIdleBadge(ctx context.Context, src idleSource, users []model
 			return &idleBadge{user: user, campaign: c}, nil
 		}
 	}
-	return nil, nil
+	return nil, failed
 }
 
 // noteStartedBadge reports a badge that Twitch gave after it was last watched.

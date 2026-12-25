@@ -193,8 +193,30 @@ func TestIdleBadgeLookupFails(t *testing.T) {
 	}
 }
 
+func TestIdleBadgeReportsFailedLookups(t *testing.T) {
+	failed := &twitch.GQLError{Message: "failed"}
+	for name, fail := range map[string]func(f *fakeIdle){
+		"recommended": func(f *fakeIdle) { f.failing["recommended"] = failed },
+		"streams":     func(f *fakeIdle) { f.failing["Art"] = failed },
+		"progress":    func(f *fakeIdle) { f.live["Art"], f.progressErr = []int64{1}, failed },
+		"playback":    func(f *fakeIdle) { f.live["Art"], f.failing["channel1"] = []int64{1}, failed },
+	} {
+		m := newTestMiner(t)
+		m.Settings.IdleBadges.Categories = []string{"Art"}
+		m.Settings.IdleBadges.RecommendedCategories = true
+		f := newFakeIdle(t, 1)
+		if badge, err := m.findIdleBadge(t.Context(), f); badge != nil || err != nil {
+			t.Fatalf("found %v, %v without a live channel", badge, err)
+		}
+		fail(f)
+		if badge, err := m.findIdleBadge(t.Context(), f); badge != nil || !isGQLError(err) {
+			t.Errorf("%s: found %v, error = %v, want the failed lookup", name, badge, err)
+		}
+	}
+}
+
 func TestIdleBadgeRetriesFailedSearch(t *testing.T) {
-	for _, failing := range []string{"badges 1", "stream"} {
+	for _, failing := range []string{"badges 1", "Art", "stream"} {
 		t.Run(failing, func(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				src.failing[failing] = &twitch.GQLError{Message: "failed"}
