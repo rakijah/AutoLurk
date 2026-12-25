@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,10 @@ const (
 	keepAliveInterval = 15 * time.Second
 	statusInterval    = time.Second
 	pingTimeout       = 5 * time.Second
+
+	maxReportedAccounts = 20
+	maxReportedChannels = 10
+	maxClientLength     = 64
 )
 
 // EmbeddedFiles returns the built web interface.
@@ -53,7 +58,7 @@ func New(accounts *Manager, files fs.FS, hosts []string, stopping <-chan struct{
 	s := &Server{accounts: accounts, files: files, hosts: hosts, stopping: stopping, mux: http.NewServeMux()}
 	s.routes()
 	var h http.Handler = s.mux
-	h = http.NewCrossOriginProtection().Handler(h)
+	h = s.crossOriginFilter(h)
 	h = s.securityHeaders(h)
 	return s.hostFilter(h)
 }
@@ -81,6 +86,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("DELETE /api/accounts/{account}", func(w http.ResponseWriter, r *http.Request) {
 		noContentOr(w, s.accounts.Remove(r.PathValue("account")))
 	})
+
+	mux.HandleFunc("PUT /api/watching", s.reportWatching)
 
 	s.account("GET /events", s.events)
 	s.account("GET /campaigns", func(w http.ResponseWriter, _ *http.Request, a *Account) { writeJSON(w, http.StatusOK, a.campaigns()) })
@@ -247,6 +254,39 @@ func (s *Server) account(pattern string, h func(http.ResponseWriter, *http.Reque
 	})
 }
 
+// reportWatching takes everything a browser plays, so a channel that is missing has ended.
+func (s *Server) reportWatching(w http.ResponseWriter, r *http.Request) {
+	var req watchingRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Client == "" || len(req.Client) > maxClientLength || len(req.Watching) > maxReportedAccounts {
+		writeError(w, "The request is invalid")
+		return
+	}
+	watching := map[string][]string{}
+	for _, entry := range req.Watching {
+		account := strings.ToLower(entry.Account)
+		if !loginRegex.MatchString(account) || len(entry.Channels) > maxReportedChannels {
+			writeError(w, "The request is invalid")
+			return
+		}
+		channels := watching[account]
+		for _, c := range entry.Channels {
+			c = strings.ToLower(c)
+			if !loginRegex.MatchString(c) {
+				writeError(w, "The request is invalid")
+				return
+			}
+			if !slices.Contains(channels, c) {
+				channels = append(channels, c)
+			}
+		}
+		watching[account] = channels
+	}
+	writeJSON(w, http.StatusOK, watchingDTO{Accounts: s.accounts.ReportWatching(r.Context(), req.Client, watching)})
+}
+
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
@@ -344,6 +384,30 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.ServeFileFS(w, r, s.files, name)
+}
+
+// crossOriginFilter rejects changes requested by other websites. The browser extension may use a few routes.
+func (s *Server) crossOriginFilter(next http.Handler) http.Handler {
+	extension := http.NewServeMux()
+	for _, pattern := range []string{
+		"PUT /api/watching",
+		"POST /api/accounts/{account}/pause",
+		"POST /api/accounts/{account}/resume",
+	} {
+		extension.Handle(pattern, next)
+	}
+	protected := http.NewCrossOriginProtection().Handler(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Websites can't send these origins.
+		origin := r.Header.Get("Origin")
+		if strings.HasPrefix(origin, "chrome-extension://") || strings.HasPrefix(origin, "moz-extension://") {
+			if _, pattern := extension.Handler(r); pattern != "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+		protected.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {

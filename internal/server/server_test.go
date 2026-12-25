@@ -299,3 +299,71 @@ func TestMaxUpdateAge(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionOrigins(t *testing.T) {
+	h, accounts := newTestServer(t)
+	account := "/api/accounts/" + accounts.List()[0].ID
+	const report = `{"client":"c","watching":[]}`
+	for _, tt := range []struct {
+		method, path, body, origin string
+		status                     int
+	}{
+		{"PUT", "/api/watching", report, "chrome-extension://abc", http.StatusOK},
+		{"PUT", "/api/watching", report, "moz-extension://abc", http.StatusOK},
+		{"PUT", "/api/watching", report, "https://example.com", http.StatusForbidden},
+		{"PUT", "/api/watching", report, "https://chrome-extension", http.StatusForbidden},
+		{"POST", account + "/pause", "", "chrome-extension://abc", http.StatusNoContent},
+		{"POST", account + "/resume", "", "moz-extension://abc", http.StatusNoContent},
+		{"POST", account + "/pause", "", "https://example.com", http.StatusForbidden},
+		{"POST", account + "/refresh", "", "chrome-extension://abc", http.StatusForbidden},
+		{"DELETE", account, "", "chrome-extension://abc", http.StatusForbidden},
+		{"POST", "/api/accounts", "", "moz-extension://abc", http.StatusForbidden},
+		{"POST", "/api/watching/../accounts", "", "moz-extension://abc", http.StatusForbidden},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(tt.body))
+		req.Host = "localhost"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", tt.origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tt.status {
+			t.Errorf("%s %s from %s: status %d, want %d", tt.method, tt.path, tt.origin, rec.Code, tt.status)
+		}
+	}
+}
+
+func TestReportWatching(t *testing.T) {
+	h, accounts := newTestServer(t)
+	a := accounts.list()[0]
+	a.miner.Do(func() { a.username = "SomeUser" })
+	entry := func(account string, channels int) string {
+		names := make([]string, channels)
+		for i := range names {
+			names[i] = fmt.Sprintf(`"channel%d"`, i)
+		}
+		return fmt.Sprintf(`{"account":%q,"channels":[%s]}`, account, strings.Join(names, ","))
+	}
+	for name, tt := range map[string]struct {
+		body   string
+		status int
+		want   string
+	}{
+		"matched":           {`{"client":"c","watching":[` + entry("someuser", 1) + `]}`, http.StatusOK, `{"accounts":["someuser"]}`},
+		"unknown account":   {`{"client":"c","watching":[` + entry("other", 1) + `]}`, http.StatusOK, `{"accounts":[]}`},
+		"no client":         {`{"watching":[]}`, http.StatusBadRequest, ""},
+		"long client":       {`{"client":"` + strings.Repeat("c", 65) + `"}`, http.StatusBadRequest, ""},
+		"bad account":       {`{"client":"c","watching":[` + entry("not a name", 1) + `]}`, http.StatusBadRequest, ""},
+		"bad channel":       {`{"client":"c","watching":[{"account":"a","channels":["x/y"]}]}`, http.StatusBadRequest, ""},
+		"too many channels": {`{"client":"c","watching":[` + entry("someuser", 11) + `]}`, http.StatusBadRequest, ""},
+		"too many accounts": {`{"client":"c","watching":[` + strings.Repeat(entry("a", 0)+",", 20) + entry("a", 0) + `]}`, http.StatusBadRequest, ""},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), "PUT", "/api/watching", strings.NewReader(tt.body))
+		req.Host = "localhost"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tt.status || (tt.want != "" && strings.TrimSpace(rec.Body.String()) != tt.want) {
+			t.Errorf("%s: status %d, body %s", name, rec.Code, rec.Body)
+		}
+	}
+}
