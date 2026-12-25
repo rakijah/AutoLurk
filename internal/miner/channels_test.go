@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -236,5 +237,28 @@ func TestPinnedRewardWaitsForNextRepeat(t *testing.T) {
 				t.Errorf("wanted games = %v, want %d first", m.wantedGames, tt.first)
 			}
 		})
+	}
+}
+
+func TestReadOwnedCampaigns(t *testing.T) {
+	const found = `{"data":{"channelOwnedDropCampaigns":[{"channel":{"id":"1"},"campaigns":[]}]}}`
+	for name, tt := range map[string]struct {
+		second string
+		want   int
+	}{
+		"found":              {found, 2},
+		"no badges":          {`{"data":{"channelOwnedDropCampaigns":[]}}`, 1},
+		"partly failed":      {`{"errors":[{"message":"service timeout"}],"data":{"channelOwnedDropCampaigns":[{"channel":{"id":"2"}}]}}`, 2},
+		"failed":             {`{"errors":[{"message":"service timeout"}],"data":{"channelOwnedDropCampaigns":null}}`, -1},
+		"failed without any": {`{"errors":[{"message":"service timeout"}]}`, -1},
+	} {
+		got, err := readOwnedCampaigns([]jsontext.Value{jsontext.Value(found), jsontext.Value(tt.second)})
+		if tt.want < 0 {
+			if !isGQLError(err) {
+				t.Errorf("%s: error = %v, want a GQL error", name, err)
+			}
+		} else if err != nil || len(got.Owned) != tt.want {
+			t.Errorf("%s: %d channels, %v, want %d", name, len(got.Owned), err, tt.want)
+		}
 	}
 }

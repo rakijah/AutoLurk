@@ -3,6 +3,8 @@ package miner
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"maps"
 	"slices"
@@ -555,15 +557,25 @@ func (m *Miner) fetchOwnedCampaigns(ctx context.Context, channelIDs []string) (o
 	for i, part := range parts {
 		ops[i] = twitch.ChannelOwnedCampaigns.With(twitch.Vars{"channelIDs": part})
 	}
-	var out ownedCampaignsResponse
 	responses, err := m.anonGQL(ctx, ops...)
 	if err != nil {
-		return out, err
+		return ownedCampaignsResponse{}, err
 	}
-	for _, r := range responses {
-		if data, ok := twitch.Data[ownedCampaignsResponse](r); ok {
-			out.Owned = append(out.Owned, data.Owned...)
+	return readOwnedCampaigns(responses)
+}
+
+// readOwnedCampaigns merges the responses. It fails if Twitch reported an error instead of the campaigns in one of them.
+func readOwnedCampaigns(responses []jsontext.Value) (ownedCampaignsResponse, error) {
+	var out ownedCampaignsResponse
+	for _, response := range responses {
+		var r struct {
+			Data   *ownedCampaignsResponse `json:"data"`
+			Errors []jsontext.Value        `json:"errors"`
 		}
+		if json.Unmarshal(response, &r) != nil || r.Data == nil || len(r.Errors) > 0 && r.Data.Owned == nil {
+			return ownedCampaignsResponse{}, &twitch.GQLError{Message: "Twitch didn't return the channel badges"}
+		}
+		out.Owned = append(out.Owned, r.Data.Owned...)
 	}
 	return out, nil
 }
