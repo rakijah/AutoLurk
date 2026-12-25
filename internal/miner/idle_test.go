@@ -33,6 +33,10 @@ type fakeIdle struct {
 	searched    []string
 }
 
+func (f *fakeIdle) users(_ context.Context, ids []int64) ([]model.UserData, error) {
+	return idleUsers(ids...), f.failing["users"]
+}
+
 func (f *fakeIdle) recommendedCategories(context.Context) ([]string, error) {
 	return f.recommended, f.failing["recommended"]
 }
@@ -193,8 +197,30 @@ func TestIdleBadgeLookupFails(t *testing.T) {
 	}
 }
 
+func TestIdleBadgeReportsFailedLookups(t *testing.T) {
+	failed := &twitch.GQLError{Message: "failed"}
+	for name, fail := range map[string]func(f *fakeIdle){
+		"recommended": func(f *fakeIdle) { f.failing["recommended"] = failed },
+		"streams":     func(f *fakeIdle) { f.failing["Art"] = failed },
+		"progress":    func(f *fakeIdle) { f.live["Art"], f.progressErr = []int64{1}, failed },
+		"playback":    func(f *fakeIdle) { f.live["Art"], f.failing["channel1"] = []int64{1}, failed },
+	} {
+		m := newTestMiner(t)
+		m.Settings.IdleBadges.Categories = []string{"Art"}
+		m.Settings.IdleBadges.RecommendedCategories = true
+		f := newFakeIdle(t, 1)
+		if badge, err := m.findIdleBadge(t.Context(), f); badge != nil || err != nil {
+			t.Fatalf("found %v, %v without a live channel", badge, err)
+		}
+		fail(f)
+		if badge, err := m.findIdleBadge(t.Context(), f); badge != nil || !isGQLError(err) {
+			t.Errorf("%s: found %v, error = %v, want the failed lookup", name, badge, err)
+		}
+	}
+}
+
 func TestIdleBadgeRetriesFailedSearch(t *testing.T) {
-	for _, failing := range []string{"badges 1", "stream"} {
+	for _, failing := range []string{"badges 1", "Art", "stream"} {
 		t.Run(failing, func(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				src.failing[failing] = &twitch.GQLError{Message: "failed"}
@@ -300,6 +326,30 @@ func TestIdleBadgeContinuesStarted(t *testing.T) {
 	delete(f.campaigns, 2)
 	if got := findIdle(t, m, f); got != 1 {
 		t.Errorf("channel = %d, want another one while the started one is offline", got)
+	}
+}
+
+func TestIdleBadgeRenamedChannel(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Categories = []string{"Art"}
+	m.Settings.AddStartedBadge(settings.StartedBadge{
+		CampaignID: "2", Channel: settings.ChannelEntry{ID: 2, Login: "old"}, EndsAt: time.Now().Add(time.Hour),
+	})
+	f := newFakeIdle(t, 1, 2)
+	badge, err := m.findIdleBadge(t.Context(), f)
+	if err != nil || badge == nil || badge.user.Login != "channel2" {
+		t.Fatalf("found %v, %v, want the channel under its new name", badge, err)
+	}
+	if login := m.Settings.StartedBadges[0].Channel.Login; login != "channel2" {
+		t.Errorf("the started badge has the login %q", login)
+	}
+	f.failing["users"] = &twitch.GQLError{Message: "failed"}
+	if badge, err := m.findIdleBadge(t.Context(), f); badge != nil || !isGQLError(err) {
+		t.Errorf("found %v, %v, want the failed lookup", badge, err)
+	}
+	f.live["Art"] = []int64{1}
+	if got := findIdle(t, m, f); got != 1 {
+		t.Errorf("channel = %d, want the search to go on after the failed lookup", got)
 	}
 }
 
@@ -728,6 +778,21 @@ func TestIdleBadgeRepeats(t *testing.T) {
 		if got := findIdle(t, m, src); got != 1 {
 			t.Errorf("channel = %d, want the next repeat on channel 1", got)
 		}
+	})
+}
+
+func TestIdleBadgeRepeatStartsOver(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.repeats, src.minutes = 3, 20
+		src.status[1] = "IN_PROGRESS"
+		idleFor(t, m, idleDelay+time.Minute)
+		trackFor(t, m, idlePollInterval)
+		for src.minutes = 0; src.minutes < 18; src.minutes += 3 {
+			trackFor(t, m, idlePollInterval)
+			wantIdleChannel(t, m, 1)
+		}
+		trackFor(t, m, m.Settings.StallTimeout()+3*idlePollInterval)
+		wantIdleChannel(t, m, 0)
 	})
 }
 

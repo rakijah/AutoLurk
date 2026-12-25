@@ -3,6 +3,8 @@ package miner
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"maps"
 	"slices"
@@ -316,13 +318,22 @@ func (m *Miner) fetchRewardCampaigns(ctx context.Context) ([]*model.Campaign, er
 	if err != nil {
 		if isGQLError(err) {
 			m.logf("Reward campaigns unavailable: %v", err)
-			return nil, nil
+			return m.previousRewards(), nil
 		}
 		return nil, err
 	}
+	return m.readRewardCampaigns(data), nil
+}
+
+// readRewardCampaigns returns the sitewide rewards, or the known ones if Twitch left them out because of an error.
+func (m *Miner) readRewardCampaigns(data jsontext.Value) []*model.Campaign {
 	r, _ := twitch.Decode[struct {
 		Rewards []model.RewardCampaign `json:"rewardCampaignsAvailableToUser"`
 	}](data)
+	if r.Rewards == nil {
+		m.logf("Twitch didn't return the reward campaigns")
+		return m.previousRewards()
+	}
 	var out []*model.Campaign
 	for _, reward := range r.Rewards {
 		cd, ok := model.SitewideRewardCampaign(reward)
@@ -336,7 +347,18 @@ func (m *Miner) fetchRewardCampaigns(ctx context.Context) ([]*model.Campaign, er
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out
+}
+
+// previousRewards returns the known sitewide rewards.
+func (m *Miner) previousRewards() []*model.Campaign {
+	var out []*model.Campaign
+	for _, c := range m.inventory {
+		if c.IsReward && !c.IsChannelBadge {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // pollRewardProgress applies the reward progress, on the channel if given. It returns true if the channel can no
@@ -555,15 +577,25 @@ func (m *Miner) fetchOwnedCampaigns(ctx context.Context, channelIDs []string) (o
 	for i, part := range parts {
 		ops[i] = twitch.ChannelOwnedCampaigns.With(twitch.Vars{"channelIDs": part})
 	}
-	var out ownedCampaignsResponse
 	responses, err := m.anonGQL(ctx, ops...)
 	if err != nil {
-		return out, err
+		return ownedCampaignsResponse{}, err
 	}
-	for _, r := range responses {
-		if data, ok := twitch.Data[ownedCampaignsResponse](r); ok {
-			out.Owned = append(out.Owned, data.Owned...)
+	return readOwnedCampaigns(responses)
+}
+
+// readOwnedCampaigns merges the responses. It fails if Twitch reported an error instead of the campaigns in one of them.
+func readOwnedCampaigns(responses []jsontext.Value) (ownedCampaignsResponse, error) {
+	var out ownedCampaignsResponse
+	for _, response := range responses {
+		var r struct {
+			Data   *ownedCampaignsResponse `json:"data"`
+			Errors []jsontext.Value        `json:"errors"`
 		}
+		if json.Unmarshal(response, &r) != nil || r.Data == nil || len(r.Errors) > 0 && r.Data.Owned == nil {
+			return ownedCampaignsResponse{}, &twitch.GQLError{Message: "Twitch didn't return the channel badges"}
+		}
+		out.Owned = append(out.Owned, r.Data.Owned...)
 	}
 	return out, nil
 }

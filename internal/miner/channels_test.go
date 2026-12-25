@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -126,6 +127,28 @@ func TestStatusCheckKeepsDrops(t *testing.T) {
 	}
 }
 
+func TestFailedDropsLookupKeepsDrops(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.AvailableDropsCheck = true
+	c := testCampaign(t, m, "c1", 5, false)
+	ch := model.UserChannel(1, "one", "One")
+	c.AllowedChannels = []*model.Channel{ch}
+	user := model.StreamUser{ID: 1, Stream: &model.StreamData{ID: 100},
+		BroadcastSettings: &model.BroadcastSettings{Game: &model.GameData{ID: 5}}}
+	ch.Stream = m.nextStream(ch, user, map[int64][]string{1: {"c1"}})
+	for response, want := range map[string]bool{
+		`{"data":{"channel":{"id":"1","viewerDropCampaigns":[{"id":"c1"}]}}}`: true,
+		`{"data":{"channel":{"id":"1","viewerDropCampaigns":null}}}`:          false,
+		`{"errors":[{"message":"service timeout"}],"data":{"channel":null}}`:  true,
+		`{"errors":[{"message":"service timeout"}]}`:                          true,
+	} {
+		stream := m.nextStream(ch, user, readAvailableDrops([]jsontext.Value{jsontext.Value(response)}))
+		if stream.DropsEnabled != want {
+			t.Errorf("%s: drops enabled = %v, want %v", response, stream.DropsEnabled, want)
+		}
+	}
+}
+
 func TestSearchFilters(t *testing.T) {
 	for name, tt := range map[string]struct {
 		reward, finished, drops bool
@@ -205,6 +228,22 @@ func TestPreviousBadges(t *testing.T) {
 	}
 }
 
+func TestFailedRewardLookupKeepsRewards(t *testing.T) {
+	m := newTestMiner(t)
+	reward := testCampaign(t, m, "reward", -1, true)
+	testCampaign(t, m, "badge", -2, true).IsChannelBadge = true
+	testCampaign(t, m, "drop", 5, false)
+	for response, want := range map[string][]*model.Campaign{
+		`{"rewardCampaignsAvailableToUser":null}`: {reward},
+		`null`:                                  {reward},
+		`{"rewardCampaignsAvailableToUser":[]}`: nil,
+	} {
+		if got := m.readRewardCampaigns(jsontext.Value(response)); !slices.Equal(got, want) {
+			t.Errorf("%s: rewards = %v, want %v", response, got, want)
+		}
+	}
+}
+
 func TestPinnedRewardWaitsForNextRepeat(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(c *model.Campaign, d *model.Drop)
@@ -236,5 +275,28 @@ func TestPinnedRewardWaitsForNextRepeat(t *testing.T) {
 				t.Errorf("wanted games = %v, want %d first", m.wantedGames, tt.first)
 			}
 		})
+	}
+}
+
+func TestReadOwnedCampaigns(t *testing.T) {
+	const found = `{"data":{"channelOwnedDropCampaigns":[{"channel":{"id":"1"},"campaigns":[]}]}}`
+	for name, tt := range map[string]struct {
+		second string
+		want   int
+	}{
+		"found":              {found, 2},
+		"no badges":          {`{"data":{"channelOwnedDropCampaigns":[]}}`, 1},
+		"partly failed":      {`{"errors":[{"message":"service timeout"}],"data":{"channelOwnedDropCampaigns":[{"channel":{"id":"2"}}]}}`, 2},
+		"failed":             {`{"errors":[{"message":"service timeout"}],"data":{"channelOwnedDropCampaigns":null}}`, -1},
+		"failed without any": {`{"errors":[{"message":"service timeout"}]}`, -1},
+	} {
+		got, err := readOwnedCampaigns([]jsontext.Value{jsontext.Value(found), jsontext.Value(tt.second)})
+		if tt.want < 0 {
+			if !isGQLError(err) {
+				t.Errorf("%s: error = %v, want a GQL error", name, err)
+			}
+		} else if err != nil || len(got.Owned) != tt.want {
+			t.Errorf("%s: %d channels, %v, want %d", name, len(got.Owned), err, tt.want)
+		}
 	}
 }
