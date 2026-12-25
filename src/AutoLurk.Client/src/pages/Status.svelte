@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ChevronDown, ChevronUp, Eye, EyeOff, Pause, PinOff, Play, Plus } from '@lucide/svelte';
+  import { ChevronDown, ChevronUp, Eye, EyeOff, Pause, PinOff, Play, Plus, SkipForward } from '@lucide/svelte';
+  import { tick } from 'svelte';
   import Avatar from '../components/Avatar.svelte';
   import Login from '../components/Login.svelte';
   import Menu from '../components/Menu.svelte';
@@ -9,7 +10,7 @@
   import { hasProgress, reasonText } from '../lib/channels';
   import { dayText, formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
-  import type { Channel, ClaimedDrop, OutsideWatch, Settings, Status } from '../lib/types';
+  import type { Channel, ClaimedDrop, OutsideWatch, Progress, Settings, Status } from '../lib/types';
 
   const SHORT_HISTORY = 8;
 
@@ -24,7 +25,14 @@
   const historyRevision = $derived(status.historyRevision);
   const inventoryRevision = $derived(status.inventoryRevision);
   const error = $derived(historyError || settingsError);
-  const progress = $derived(status.progress);
+  // The skipped badge, shown until another one is watched or none was found.
+  let skipped = $state.raw<{ channel: Channel; progress: Progress; hadFocus: boolean } | null>(null);
+  let skipButton = $state<HTMLButtonElement>();
+  const skipping = $derived(
+    skipped !== null &&
+      (status.progress?.campaignId === skipped.progress.campaignId || (status.searchingBadge && !status.watching[0])),
+  );
+  const progress = $derived(skipping ? skipped!.progress : status.progress);
   const priorityOnly = $derived(settings?.priorityMode === 'priorityOnly');
   const listEmpty = $derived(priorityOnly && settings?.priority.length === 0);
   const hasDropSlot = $derived(status.watching.some((c) => c.reason === 'drop'));
@@ -77,6 +85,21 @@
     adding = adding.filter((id) => id !== watch.channelId);
     if (hadFocus) requestAnimationFrame(() => button.isConnected && button.focus());
   }
+
+  async function skipBadge(channel: Channel, badge: Progress) {
+    skipped = { channel, progress: badge, hadFocus: document.activeElement === skipButton };
+    if (!(await run('POST', `idle-badges/${badge.campaignId}/skip`, 'Badge skipped'))) endSkip();
+  }
+
+  function endSkip() {
+    // Disabling the button took its focus away.
+    if (skipped?.hadFocus) tick().then(() => document.activeElement === document.body && skipButton?.focus());
+    skipped = null;
+  }
+
+  $effect(() => {
+    if (skipped && !skipping) endSkip();
+  });
 
   function outsideText(watch: OutsideWatch) {
     if (watch.kind === 'drop') return 'Your drop progress is counted on this channel instead.';
@@ -146,7 +169,7 @@
   </button>
 {/snippet}
 
-{#snippet dropDetails(idleBadge: boolean)}
+{#snippet dropDetails(channel: Channel)}
   {#if progress}
     <div class="drop">
       <div class="item">
@@ -158,7 +181,7 @@
           <p class="muted wrap">{progress.game}, {progress.campaign}</p>
           <p class="small muted">Expires {formatDateTime(progress.endsAt)}</p>
         </div>
-        {#if !idleBadge}
+        {#if channel.reason !== 'badge'}
           <div class="row actions">
             <Menu
               label="Ignore…"
@@ -174,6 +197,20 @@
               {#snippet icon()}<EyeOff size={16} aria-hidden="true" />{/snippet}
             </Menu>
             {#if status.pinned}{@render unpin()}{/if}
+          </div>
+        {:else}
+          <div class="row actions">
+            <button
+              bind:this={skipButton}
+              class="icon"
+              aria-label="Skip badge"
+              title="Skip badge"
+              aria-busy={skipping}
+              disabled={skipping}
+              onclick={() => skipBadge(channel, progress)}
+            >
+              {#if skipping}<Spinner label="Looking for another badge" />{:else}<SkipForward size={16} aria-hidden="true" />{/if}
+            </button>
           </div>
         {/if}
       </div>
@@ -203,7 +240,7 @@
 
 <div class="grid">
   {#each [0, 1] as index (index)}
-    {const channel = $derived(status.watching[index])}
+    {const channel = $derived(index === 0 && skipping ? skipped!.channel : status.watching[index])}
     {const outside = $derived(index === 1 ? status.outside : [])}
     {const dropHere = $derived(channel?.reason === 'drop' || (index === 0 && !hasDropSlot))}
     <section class={['panel slot', { outside: outside.length > 0 }]}>
@@ -217,14 +254,16 @@
         {/each}
       {:else if channel}
         {@render slotChannel(channel, channel.login, channel.name, channel.avatarUrl)}
-        <p class={['wrap', { good: hasProgress(channel) }]}>{reasonText(channel)}</p>
+        <p class={['wrap', { good: hasProgress(channel) }]}>
+          {index === 0 && skipping ? 'Looking for another channel badge' : reasonText(channel)}
+        </p>
         {@render badges(channel)}
       {:else}
         <p class="muted">No channel to watch</p>
       {/if}
       {#if dropHere}
-        {#if hasProgress(channel)}
-          {@render dropDetails(channel?.reason === 'badge')}
+        {#if channel && hasProgress(channel)}
+          {@render dropDetails(channel)}
         {:else if status.login.loggedIn && !status.paused && listEmpty}
           <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
         {:else if status.login.loggedIn && !status.paused && priorityOnly}
