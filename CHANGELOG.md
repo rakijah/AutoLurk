@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-25
+
 ### Added
 
 - "Mine channel badges while idle" looks for live channels with a watch badge while there is nothing else to watch, filtered by category, language and stream tags
