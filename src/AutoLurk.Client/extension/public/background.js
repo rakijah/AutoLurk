@@ -12,6 +12,10 @@ const MAX_CHANNELS = 10;
 // The browser stops this script when it's idle, so the state is kept in the session storage.
 const readState = () => chrome.storage.session.get({ tabs: {}, ended: {}, open: false });
 
+const icon = (suffix) => ({ 16: `icons/16${suffix}.png`, 48: `icons/48${suffix}.png` });
+const ICON = icon('');
+const WATCHING_ICON = icon('-watching');
+
 let queue = Promise.resolve();
 
 /** Runs one change of the state after the other. */
@@ -61,6 +65,7 @@ async function send(list) {
   const { server } = await chrome.storage.local.get('server');
   if (!server) return null;
   let status = 0;
+  let reported = false;
   try {
     const response = await fetch(`${server}/api/watching`, {
       method: 'PUT',
@@ -69,10 +74,13 @@ async function send(list) {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     });
     status = response.status;
+    // The server names the accounts it knows.
+    reported = list.length > 0 && response.ok && (await response.json()).accounts.length > 0;
   } catch {
     // Shown by the badge.
   }
   await chrome.action.setBadgeText({ text: status === 0 ? '!' : '' });
+  await chrome.action.setIcon({ path: reported ? WATCHING_ICON : ICON });
   return status;
 }
 

@@ -75,7 +75,7 @@ After updating `.env`, restart the server with `docker compose up -d` to make yo
 
 ## Browser extension
 
-AutoLurk notices a stream you watch yourself by its channel points, which takes up to 6 minutes. With the extension for Chromium browsers (version 121 or newer) and Firefox (version 140 or newer), it notices within seconds when you open or close a stream in this browser. The toolbar button shows the watch slots of your accounts and can pause and resume mining.
+AutoLurk notices a stream you watch yourself by its channel points, which takes up to 6 minutes. With the extension for Chromium browsers (version 121 or newer) and Firefox (version 140 or newer), it notices within seconds when you open or close a stream in this browser. The toolbar button shows the watch slots of your accounts and can pause and resume mining. Its icon has a yellow dot while a stream in this browser is reported.
 
 The files are attached to the [latest release](https://github.com/rakijah/AutoLurk/releases/latest):
 

@@ -17,7 +17,7 @@ const area = (data) => ({
 
 /** Every event starts the script again, as the browser may stop it in between. */
 function browser(local = { server: 'http://server:8080', client: 'c' }) {
-  const b = { requests: [], alarm: false, badge: '', answers: {}, status: 200, now: 1_000_000 };
+  const b = { requests: [], alarm: false, badge: '', icon: 'icons/16.png', accounts: ['me'], answers: {}, status: 200, now: 1_000_000 };
   const storage = { local: area(local), session: area({}) };
   const run = () => {
     const on = {};
@@ -31,11 +31,11 @@ function browser(local = { server: 'http://server:8080', client: 'c' }) {
       fetch: async (url, init) => {
         if (b.status === 0) throw new TypeError('failed');
         b.requests.push({ url, ...JSON.parse(init.body) });
-        return { status: b.status };
+        return { status: b.status, ok: b.status === 200, json: async () => ({ accounts: b.accounts }) };
       },
       chrome: {
         storage,
-        action: { setBadgeText: async ({ text }) => void (b.badge = text) },
+        action: { setBadgeText: async ({ text }) => void (b.badge = text), setIcon: async ({ path }) => void (b.icon = path[16]) },
         alarms: { create: async () => void (b.alarm = true), clear: async () => void (b.alarm = false), onAlarm: event('alarm') },
         tabs: {
           sendMessage: async (id) => {
@@ -130,6 +130,27 @@ test('shows when the server is not reachable', async () => {
   b.status = 200;
   assert.equal(await b.sync(), 200);
   assert.equal(b.badge, '');
+});
+
+test('the icon shows when a stream is reported', async () => {
+  const b = browser();
+  await b.playing(1, ['one']);
+  await b.playing(2, ['two']);
+  await b.close(1);
+  assert.equal(b.icon, 'icons/16-watching.png');
+  await b.close(2);
+  assert.equal(b.icon, 'icons/16.png');
+  await b.playing(1, ['one']);
+  b.status = 0;
+  b.answers = { 1: { login: 'me', channels: ['one'], starting: [] } };
+  await b.tick();
+  assert.equal(b.icon, 'icons/16.png');
+  b.status = 200;
+  await b.tick();
+  assert.equal(b.icon, 'icons/16-watching.png');
+  b.accounts = [];
+  await b.tick();
+  assert.equal(b.icon, 'icons/16.png');
 });
 
 test('sends nothing without a server address', async () => {
