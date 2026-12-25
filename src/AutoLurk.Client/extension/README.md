@@ -1,6 +1,6 @@
 # AutoLurk browser extension
 
-To build it into `dist-extension`, run this in the folder with `package.json`, with Node.js 24 or newer:
+To build it into `dist-extension/chromium` and `dist-extension/firefox`, run this in the folder with `package.json`, with Node.js 24 or newer:
 
 ```sh
 npm ci

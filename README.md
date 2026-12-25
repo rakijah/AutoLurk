@@ -113,7 +113,7 @@ npm run dev
 
 The server keeps its data in `data` in the current folder, or in the folder set with `AUTOLURK_DATA`. `npm run build` puts the frontend into `internal/server/wwwroot/dist`, which is built into the server binary. Set `AUTOLURK_WWWROOT` to a folder to serve the frontend from there instead.
 
-`npm run build:extension` builds the browser extension into `src/AutoLurk.Client/dist-extension`.
+`npm run build:extension` builds the browser extension into `src/AutoLurk.Client/dist-extension`, with a folder for Chromium and one for Firefox.
 
 To build the Docker image locally:
 

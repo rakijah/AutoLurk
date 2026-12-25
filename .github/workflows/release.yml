@@ -98,14 +98,14 @@ jobs:
 
       - run: npm ci && npm run build:extension
 
-      - working-directory: src/AutoLurk.Client/dist-extension
+      - working-directory: src/AutoLurk.Client/dist-extension/chromium
         run: zip -qr "$RUNNER_TEMP/extension/autolurk-chromium-$VERSION.zip" .
 
       # The release goes out without the Firefox file if Mozilla doesn't sign it.
       - if: env.WEB_EXT_API_KEY != ''
         continue-on-error: true
         run: |
-          npx --yes web-ext@10.10.0 sign --channel unlisted --source-dir dist-extension \
+          npx --yes web-ext@10.10.0 sign --channel unlisted --source-dir dist-extension/firefox \
             --artifacts-dir "$RUNNER_TEMP/signed" --upload-source-code "$RUNNER_TEMP/source.zip"
           mv "$RUNNER_TEMP"/signed/*.xpi "$RUNNER_TEMP/extension/autolurk-firefox-$VERSION.xpi"
 
