@@ -75,9 +75,9 @@ After updating `.env`, restart the server with `docker compose up -d` to make yo
 
 ## Optional companion browser extension
 
-AutoLurk notices a stream you watch yourself by its channel points, which takes up to 6 minutes. The extension reports streams you have open to reduce this delay to a few seconds.
+AutoLurk notices a stream you watch yourself by its channel points, which takes up to 6 minutes. The extension reports streams you have open to the miner to reduce this delay to a few seconds.
 
-In addition, the extensions' popup menu shows the watch slots of your accounts and can pause and resume mining.
+In addition, the extension's popup menu shows the watch slots of your accounts and can pause and resume mining.
 
 ### Installation
 
