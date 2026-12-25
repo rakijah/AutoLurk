@@ -33,6 +33,10 @@ type fakeIdle struct {
 	searched    []string
 }
 
+func (f *fakeIdle) users(_ context.Context, ids []int64) ([]model.UserData, error) {
+	return idleUsers(ids...), f.failing["users"]
+}
+
 func (f *fakeIdle) recommendedCategories(context.Context) ([]string, error) {
 	return f.recommended, f.failing["recommended"]
 }
@@ -322,6 +326,30 @@ func TestIdleBadgeContinuesStarted(t *testing.T) {
 	delete(f.campaigns, 2)
 	if got := findIdle(t, m, f); got != 1 {
 		t.Errorf("channel = %d, want another one while the started one is offline", got)
+	}
+}
+
+func TestIdleBadgeRenamedChannel(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Categories = []string{"Art"}
+	m.Settings.AddStartedBadge(settings.StartedBadge{
+		CampaignID: "2", Channel: settings.ChannelEntry{ID: 2, Login: "old"}, EndsAt: time.Now().Add(time.Hour),
+	})
+	f := newFakeIdle(t, 1, 2)
+	badge, err := m.findIdleBadge(t.Context(), f)
+	if err != nil || badge == nil || badge.user.Login != "channel2" {
+		t.Fatalf("found %v, %v, want the channel under its new name", badge, err)
+	}
+	if login := m.Settings.StartedBadges[0].Channel.Login; login != "channel2" {
+		t.Errorf("the started badge has the login %q", login)
+	}
+	f.failing["users"] = &twitch.GQLError{Message: "failed"}
+	if badge, err := m.findIdleBadge(t.Context(), f); badge != nil || !isGQLError(err) {
+		t.Errorf("found %v, %v, want the failed lookup", badge, err)
+	}
+	f.live["Art"] = []int64{1}
+	if got := findIdle(t, m, f); got != 1 {
+		t.Errorf("channel = %d, want the search to go on after the failed lookup", got)
 	}
 }
 
