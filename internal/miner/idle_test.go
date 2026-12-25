@@ -755,3 +755,138 @@ func TestIdleBadgeLeavesUnfinishable(t *testing.T) {
 		wantIdleChannel(t, m, 2)
 	})
 }
+
+// runIdle runs the idle loop and the steps it requests until the test ends.
+func runIdle(t *testing.T, m *Miner) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	m.goRun(ctx, m.idleLoop)
+	m.goRun(ctx, func(ctx context.Context) error {
+		cleanup := false
+		for {
+			m.applyRequests()
+			if _, err := m.step(ctx, &cleanup); err != nil {
+				return err
+			}
+			if _, err := m.wait(ctx, &m.stateChange, 0); err != nil {
+				return err
+			}
+		}
+	})
+}
+
+// settle lets the other goroutines run until they wait, without time passing.
+func settle(m *Miner) {
+	m.mu.Unlock()
+	synctest.Wait()
+	m.lock()
+}
+
+func TestSkipIdleBadge(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		c := badgeCampaign(t, "3")
+		c.StartAt = "2000-01-01T00:00:00Z"
+		src.campaigns[3] = c
+		src.live["Art"] = []int64{1, 2, 3}
+		saves := 0
+		m.hooks.ChannelsChanged = func() { saves++ }
+		if m.SkipIdleBadge("1") {
+			t.Error("skipped a badge while none is watched")
+		}
+		runIdle(t, m)
+		if err := m.sleep(t.Context(), idleDelay+time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		wantIdleChannel(t, m, 1)
+		if m.SkipIdleBadge("2") || saves != 0 {
+			t.Error("skipped a badge that isn't watched")
+		}
+		wantIdleChannel(t, m, 1)
+		m.Settings.AddStartedBadge(settings.StartedBadge{
+			CampaignID: "1", Channel: settings.ChannelEntry{ID: 1, Login: "channel1"}, EndsAt: time.Now().Add(time.Hour),
+		})
+
+		for _, id := range []int64{1, 2} {
+			if !m.SkipIdleBadge(idString(id)) {
+				t.Fatalf("badge %d wasn't skipped", id)
+			}
+			wantIdleChannel(t, m, 0)
+			if !m.SearchingIdleBadge() {
+				t.Error("the search isn't reported")
+			}
+			settle(m)
+			wantIdleChannel(t, m, id+1)
+			if m.SearchingIdleBadge() {
+				t.Error("the search is still reported with a badge found")
+			}
+		}
+		if saves != 2 || len(m.Settings.StartedBadges) != 0 {
+			t.Errorf("saves = %d, started = %v", saves, m.Settings.StartedBadges)
+		}
+
+		searched := len(src.searched)
+		m.SkipIdleBadge("3")
+		settle(m)
+		wantIdleChannel(t, m, 0)
+		if m.SearchingIdleBadge() {
+			t.Error("the search is still reported without a result")
+		}
+		if err := m.sleep(t.Context(), idleSearchInterval-time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		wantIdleChannel(t, m, 0)
+		if got := len(src.searched) - searched; got != 1 {
+			t.Errorf("searched %d times without a badge left, want once", got)
+		}
+	})
+}
+
+func TestSkipIdleBadgeSearchesOn(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		c := badgeCampaign(t, "3")
+		c.StartAt = "2000-01-01T00:00:00Z"
+		src.campaigns[3] = c
+		src.live["Art"] = []int64{1, 2, 3}
+		runIdle(t, m)
+		if err := m.sleep(t.Context(), idleDelay+time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		// Channel 2 went offline just now.
+		lookups := 0
+		src.onStream = func() {
+			lookups++
+			src.offline = lookups == 1
+		}
+		m.SkipIdleBadge("1")
+		settle(m)
+		wantIdleChannel(t, m, 3)
+
+		src.failing["stream"] = &twitch.GQLError{Message: "failed"}
+		src.live["Art"] = []int64{4}
+		src.campaigns[4] = src.campaigns[3]
+		m.SkipIdleBadge("3")
+		settle(m)
+		wantIdleChannel(t, m, 0)
+		if m.SearchingIdleBadge() {
+			t.Error("a finished search is still reported")
+		}
+	})
+}
+
+func TestIdleBadgeEarnedMovesOn(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		runIdle(t, m)
+		if err := m.sleep(t.Context(), idleDelay+time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		wantIdleChannel(t, m, 1)
+		src.status[1] = "CLAIMED"
+		if err := m.trackIdleBadge(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		wantIdleChannel(t, m, 0)
+		settle(m)
+		wantIdleChannel(t, m, 2)
+	})
+}

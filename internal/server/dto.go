@@ -33,6 +33,7 @@ type statusDTO struct {
 	PointsChannels    []channelDTO      `json:"pointsChannels"`
 	Outside           []outsideWatchDTO `json:"outside"`
 	DropPausedOutside bool              `json:"dropPausedOutside"`
+	SearchingBadge    bool              `json:"searchingBadge"`
 	Websockets        []websocketDTO    `json:"websockets"`
 	InventoryRevision int               `json:"inventoryRevision"`
 	HistoryRevision   int               `json:"historyRevision"`

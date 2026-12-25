@@ -200,6 +200,7 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/api/accounts/" + id + "/history", "localhost", 200, "[]", ""},
 		{"GET", "/api/accounts/" + id + "/notifications", "localhost", 200, `{"url":"","hasToken":false,"disabled":[]}`, ""},
 		{"GET", "/api/accounts/" + id + "/follows", "localhost", 400, `{"message":"Log in to Twitch first"}`, ""},
+		{"POST", "/api/accounts/" + id + "/idle-badges/x/skip", "localhost", 400, `{"message":"This badge isn't being watched anymore"}`, ""},
 		{"DELETE", "/api/accounts/" + id, "localhost", 400, `{"message":"The last account can't be removed"}`, ""},
 	}
 	for _, tt := range tests {

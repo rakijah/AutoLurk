@@ -66,7 +66,8 @@ type Settings struct {
 	StallTimeoutMinutes int `json:"stallTimeoutMinutes"`
 	// Add followed channels to the channel badges when they have a watch badge.
 	FollowedBadges bool `json:"followedBadges"`
-	// Badges that had their channel on the channel badges list. They don't add it again.
+	// Badges that had their channel on the channel badges list or were skipped while idle. They don't add it again and
+	// aren't watched while idle.
 	SeenBadges []SeenBadge `json:"seenBadges"`
 	IdleBadges IdleBadges  `json:"idleBadges"`
 	// Badges that were started while idle, to continue them later.

@@ -222,6 +222,14 @@ func (s *Server) routes() {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
+	s.account("POST /idle-badges/{id}/skip", func(w http.ResponseWriter, r *http.Request, a *Account) {
+		if !a.skipIdleBadge(r.PathValue("id")) {
+			writeError(w, "This badge isn't being watched anymore")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/", s.static)
 }

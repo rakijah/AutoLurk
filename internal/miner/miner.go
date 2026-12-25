@@ -600,6 +600,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 	m.state, m.requested = Idle, Idle
 	m.ownAvatarFetched = false
 	m.idle.noOutsideSince, m.idle.nextSearch, m.idle.waiting = time.Time{}, time.Time{}, nil
+	m.idle.searchNow = false
 	tw := twitch.NewClient(twitch.AndroidApp, m.Login, &twitch.SessionStore{Path: m.sessionPath}, m.printUnlocked)
 	m.tw = tw
 	m.topicChannels = map[int64]bool{}
@@ -703,6 +704,9 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 		m.idleReason = ""
 		m.stopWatching()
 		m.stateChange.reset()
+		if m.idle.searchNow {
+			m.idle.wake.set()
+		}
 
 	case InventoryFetch:
 		m.refreshRequested = false
