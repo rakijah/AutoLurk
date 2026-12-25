@@ -100,6 +100,9 @@ var (
 	UsersByLogin = raw("ChannelBadgeUsers",
 		"query ChannelBadgeUsers($logins: [String!]) { users(logins: $logins) { id login displayName profileImageURL(width: 70) } }")
 
+	LiveUsers = raw("LiveUsers",
+		"query LiveUsers($logins: [String!]) { users(logins: $logins) { id login displayName profileImageURL(width: 70) stream { id } } }")
+
 	ChannelOwnedCampaigns = raw("ChannelBadgeCampaigns",
 		"query ChannelBadgeCampaigns($channelIDs: [ID!]!) { channelOwnedDropCampaigns(channelIDs: $channelIDs) { "+
 			"channel { id } campaigns { id name brandName status startAt endAt imageURL rewardGroups { id "+

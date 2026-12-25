@@ -164,7 +164,7 @@ func (m *Miner) switchChannel() {
 	}
 	// A channel watched outside AutoLurk takes one of Twitch's two watch slots.
 	slots := 2
-	if m.outside.pointsCount() > 0 {
+	if m.outside.openCount() > 0 {
 		slots = 1
 	}
 	var streaks, pointsChannels []*model.Channel
@@ -518,7 +518,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			}
 		}
 		stalled := reason == ReasonDrop && m.dropWatching() == ch && m.isStalled(ch)
-		if stalled && m.outside.pointsCount() > 0 {
+		if stalled && m.outside.openCount() > 0 {
 			if !m.pausedOutside {
 				m.printf("No drop progress on %s while a stream is open outside AutoLurk. Close it to continue.", ch.Name())
 			}
@@ -649,6 +649,11 @@ func (m *Miner) expireOutside() bool {
 	expired := m.outside.expire()
 	for _, w := range expired {
 		m.printf("%s is no longer watched outside AutoLurk", w.Name)
+	}
+	if m.pausedOutside && m.outside.openCount() == 0 {
+		// The channel gets a new chance to make progress.
+		m.pausedOutside = false
+		m.progressAt = time.Now()
 	}
 	return len(expired) > 0
 }

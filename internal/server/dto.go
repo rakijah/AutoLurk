@@ -315,6 +315,18 @@ type accountDTO struct {
 	Progress          *progressDTO      `json:"progress"`
 }
 
+type watchingRequest struct {
+	Client   string `json:"client"`
+	Watching []struct {
+		Account  string   `json:"account"`
+		Channels []string `json:"channels"`
+	} `json:"watching"`
+}
+
+type watchingDTO struct {
+	Accounts []string `json:"accounts"`
+}
+
 type accountOrderRequest struct {
 	IDs []string `json:"ids"`
 }

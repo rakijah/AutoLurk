@@ -157,6 +157,7 @@ type Miner struct {
 	progressAt          time.Time
 	pausedOutside       bool
 	outside             outsideWatching
+	reporting           sync.Mutex
 	noCampaignsMessage  string
 	lastPointsRefresh   time.Time
 	points              *channelPoints

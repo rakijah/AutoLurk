@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/rakijah/autolurk/internal/miner"
@@ -168,6 +169,23 @@ func (m *Manager) List() []accountDTO {
 		out = append(out, a.summary())
 	}
 	return out
+}
+
+// ReportWatching passes the channels a browser plays to their accounts, by lower-case username.
+// It returns the usernames in watching that have an account.
+func (m *Manager) ReportWatching(ctx context.Context, browser string, watching map[string][]string) []string {
+	matched := []string{}
+	var wg sync.WaitGroup
+	for _, a := range m.list() {
+		username := strings.ToLower(a.name())
+		channels, ok := watching[username]
+		if ok {
+			matched = append(matched, username)
+		}
+		wg.Go(func() { a.miner.ReportWatching(ctx, browser, channels) })
+	}
+	wg.Wait()
+	return matched
 }
 
 // PingAll returns once no account is blocked.

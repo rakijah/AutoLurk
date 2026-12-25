@@ -372,18 +372,28 @@ func (a *Account) summary() accountDTO {
 	var dto accountDTO
 	a.miner.View(func() {
 		login := a.miner.Login.State()
-		username := login.Username
-		if username == "" {
-			username = a.username
-		}
 		s := a.getStatus()
 		dto = accountDTO{
-			ID: a.ID, Username: optString(username), LoggedIn: login.LoggedIn(), State: s.State, Status: s.Status,
+			ID: a.ID, Username: optString(a.currentName()), LoggedIn: login.LoggedIn(), State: s.State, Status: s.Status,
 			Paused: s.Paused, AvatarURL: optString(a.avatarURL), Watching: s.Watching, Outside: s.Outside,
 			DropPausedOutside: s.DropPausedOutside, Progress: s.Progress,
 		}
 	})
 	return dto
+}
+
+// currentName is the username, also while logged out. Call it with the miner lock held.
+func (a *Account) currentName() string {
+	if name := a.miner.Login.State().Username; name != "" {
+		return name
+	}
+	return a.username
+}
+
+func (a *Account) name() string {
+	var name string
+	a.miner.View(func() { name = a.currentName() })
+	return name
 }
 
 // revokeLogin logs out, so that a removed account leaves no valid token behind.
