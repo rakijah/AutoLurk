@@ -4,6 +4,7 @@
   import { live } from '../lib/live.svelte';
   import { session } from '../lib/session.svelte';
   import { toast, toastError } from '../lib/toasts.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   import PasswordField from './PasswordField.svelte';
 
   const MIN_LENGTH = 8;
@@ -11,6 +12,7 @@
   let current = $state('');
   let password = $state('');
   let busy = $state(false);
+  let removeDialog = $state<ConfirmDialog>();
 
   async function run(action: () => Promise<void>, done?: string) {
     busy = true;
@@ -39,9 +41,7 @@
 
   function remove(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
     const field = event.currentTarget.form?.elements.namedItem('current-password') as HTMLInputElement;
-    if (!field.reportValidity()) return;
-    if (!confirm('Remove the password? Anyone who can reach this server can then use AutoLurk.')) return;
-    run(() => change(''), 'Password removed');
+    if (field.reportValidity()) removeDialog?.open();
   }
 </script>
 
@@ -79,6 +79,14 @@
     </div>
   </form>
 </section>
+
+<ConfirmDialog
+  bind:this={removeDialog}
+  title="Remove password?"
+  text="Anyone who can reach this server can then access AutoLurk."
+  action="Remove password"
+  onconfirm={() => run(() => change(''), 'Password removed')}
+/>
 
 <style>
   form {
