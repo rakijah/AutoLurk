@@ -93,6 +93,6 @@
   form {
     display: grid;
     gap: 0.75rem;
-    max-inline-size: 26rem;
+    max-inline-size: 28rem;
   }
 </style>

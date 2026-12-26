@@ -47,4 +47,9 @@
     display: flex;
     gap: 0.5rem;
   }
+
+  /* Edge adds its own button. */
+  input::-ms-reveal {
+    display: none;
+  }
 </style>
