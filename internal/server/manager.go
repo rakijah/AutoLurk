@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/rakijah/autolurk/internal/miner"
+	"github.com/rakijah/autolurk/internal/settings"
 	"github.com/rakijah/autolurk/internal/store"
 )
 
@@ -34,10 +38,15 @@ type Manager struct {
 	cache   *miner.CampaignCache
 	log     *slog.Logger
 
+	// changing is held while accounts are added or the intervals change, and is locked before mu.
+	changing sync.Mutex
+
 	mu       sync.Mutex
 	entries  []*accountEntry
 	accounts []*running
 	ctx      context.Context
+	// intervals is only written with both locks held.
+	intervals settings.Intervals
 }
 
 // NewManager loads the account list from the data directory, creating the first account if there is none.
@@ -55,6 +64,9 @@ func NewManager(dataDir string, log *slog.Logger) (*Manager, error) {
 		entries = append(entries, &accountEntry{ID: newID()})
 	}
 	m.entries = entries
+	if err := m.loadIntervals(); err != nil {
+		return nil, err
+	}
 	m.saveList()
 	for _, e := range entries {
 		a, err := m.create(e)
@@ -69,6 +81,68 @@ func NewManager(dataDir string, log *slog.Logger) (*Manager, error) {
 func (m *Manager) listPath() string { return filepath.Join(m.dataDir, "accounts.json") }
 
 func (m *Manager) accountDir(id string) string { return filepath.Join(m.dataDir, "accounts", id) }
+
+func (m *Manager) settingsPath() string { return filepath.Join(m.dataDir, "settings.json") }
+
+// loadIntervals reads the intervals. Without a saved file, they come from the first account, whose settings had them
+// before they applied to all accounts.
+func (m *Manager) loadIntervals() error {
+	var firstErr error
+	intervals, err := store.LoadJSON(m.settingsPath(), func() settings.Intervals {
+		i := settings.DefaultIntervals()
+		data, err := os.ReadFile(accountPaths{m.accountDir(m.entries[0].ID)}.settings())
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				firstErr = err
+			}
+			return i
+		}
+		if err := json.Unmarshal(data, &i); err != nil {
+			return settings.DefaultIntervals()
+		}
+		return i
+	})
+	if unreadable(err) {
+		return fmt.Errorf("loading the global settings: %w", err)
+	}
+	if err != nil {
+		m.log.Error("Loading the global settings failed", "error", err)
+	}
+	if firstErr != nil {
+		return fmt.Errorf("loading the intervals: %w", firstErr)
+	}
+	intervals.Normalize()
+	m.intervals = intervals
+	// The accounts drop their own values the next time they are saved.
+	if err := store.WriteJSON(m.settingsPath(), intervals); err != nil {
+		m.log.Error("Saving the global settings failed", "error", err)
+	}
+	return nil
+}
+
+func (m *Manager) Intervals() settings.Intervals {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.intervals
+}
+
+// SetIntervals changes the intervals of all accounts and returns an error message, or "" if it did.
+func (m *Manager) SetIntervals(i settings.Intervals) string {
+	i.Normalize()
+	m.changing.Lock()
+	defer m.changing.Unlock()
+	if err := store.WriteJSON(m.settingsPath(), i); err != nil {
+		m.log.Error("Saving the global settings failed", "error", err)
+		return "Saving the settings failed"
+	}
+	m.mu.Lock()
+	m.intervals = i
+	m.mu.Unlock()
+	for _, a := range m.list() {
+		a.setIntervals(i)
+	}
+	return ""
+}
 
 func newID() string {
 	b := make([]byte, 4)
@@ -97,6 +171,7 @@ func (m *Manager) create(e *accountEntry) (*Account, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.miner.Intervals = m.Intervals()
 	a.username = e.Username
 	a.avatarURL = e.AvatarURL
 	a.onUsername = func(username string) {
@@ -198,6 +273,8 @@ func (m *Manager) PingAll() {
 }
 
 func (m *Manager) Add() (string, error) {
+	m.changing.Lock()
+	defer m.changing.Unlock()
 	e := &accountEntry{ID: newID()}
 	a, err := m.create(e)
 	if err != nil {

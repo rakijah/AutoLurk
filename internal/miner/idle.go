@@ -316,7 +316,7 @@ func (m *Miner) trackIdleBadge(ctx context.Context) error {
 		m.stopIdleBadge()
 	case !b.canStillFinish():
 		m.stopIdleBadge()
-	case time.Since(b.progressAt) >= m.Settings.StallTimeout()+idlePollInterval:
+	case time.Since(b.progressAt) >= m.Intervals.StallTimeout()+idlePollInterval:
 		m.printf("No badge progress on %s, looking for another channel", b.channel.Name())
 		m.skipIdle(b.channel.ID)
 		m.stopIdleBadge()

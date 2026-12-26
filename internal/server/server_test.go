@@ -171,7 +171,19 @@ func TestSubBadgeState(t *testing.T) {
 
 func newTestServer(t *testing.T) (http.Handler, *Manager) {
 	t.Helper()
-	accounts, err := NewManager(t.TempDir(), slog.New(slog.DiscardHandler))
+	h, accounts, _ := newAuthTestServer(t)
+	return h, accounts
+}
+
+func newAuthTestServer(t *testing.T) (http.Handler, *Manager, *Auth) {
+	t.Helper()
+	dir := t.TempDir()
+	log := slog.New(slog.DiscardHandler)
+	auth, err := LoadAuth(dir, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := NewManager(dir, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +191,7 @@ func newTestServer(t *testing.T) (http.Handler, *Manager) {
 		"index.html":    {Data: []byte("<!doctype html>")},
 		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
-	return New(accounts, files, ParseHosts("localhost"), make(chan struct{})), accounts
+	return New(accounts, auth, files, ParseHosts("localhost"), make(chan struct{})), accounts, auth
 }
 
 func TestRoutes(t *testing.T) {
@@ -270,12 +282,14 @@ func TestCrossOriginRejected(t *testing.T) {
 
 func TestUnreadableFilesStopTheStart(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "accounts.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewManager(dir, log); err == nil {
-		t.Error("started without the account list")
+	for _, name := range []string{"accounts.json", "settings.json"} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewManager(dir, log); err == nil {
+			t.Errorf("started without %s", name)
+		}
 	}
 	for _, name := range []string{"settings.json", "history.json", "points.json", "notifications.json"} {
 		dir := t.TempDir()

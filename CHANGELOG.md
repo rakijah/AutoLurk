@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- An optional password, set in the Global Settings, that is needed to open AutoLurk. The browser extension needs it too and must be updated first
+
+### Changed
+
+- The settings page is now called Account Settings
+- The intervals moved to the new Global Settings page and apply to all accounts. The values of the first account are kept
+
 ## [2.2.0] - 2026-12-25
 
 ### Added

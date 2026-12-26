@@ -47,25 +47,40 @@ func EmbeddedFiles() fs.FS {
 // Server serves the web interface of the accounts.
 type Server struct {
 	accounts *Manager
+	auth     *Auth
 	files    fs.FS
 	hosts    []string
 	stopping <-chan struct{}
-	mux      *http.ServeMux
+	// api holds the routes that need a login if a password is set.
+	api *http.ServeMux
 }
 
 // New creates the handler. hosts are the allowed host names, see ParseHosts; stopping ends open event streams.
-func New(accounts *Manager, files fs.FS, hosts []string, stopping <-chan struct{}) http.Handler {
-	s := &Server{accounts: accounts, files: files, hosts: hosts, stopping: stopping, mux: http.NewServeMux()}
-	s.routes()
-	var h http.Handler = s.mux
-	h = s.crossOriginFilter(h)
+func New(accounts *Manager, auth *Auth, files fs.FS, hosts []string, stopping <-chan struct{}) http.Handler {
+	s := &Server{accounts: accounts, auth: auth, files: files, hosts: hosts, stopping: stopping, api: http.NewServeMux()}
+	s.apiRoutes()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.healthz)
+	s.sessionRoutes(mux)
+	mux.Handle("/api/", s.requireLogin(s.api))
+	mux.HandleFunc("/", s.static)
+	h := s.crossOriginFilter(mux)
 	h = s.securityHeaders(h)
 	return s.hostFilter(h)
 }
 
-func (s *Server) routes() {
-	mux := s.mux
-	mux.HandleFunc("GET /healthz", s.healthz)
+func (s *Server) apiRoutes() {
+	mux := s.api
+	mux.HandleFunc("PUT /api/password", s.changePassword)
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.accounts.Intervals())
+	})
+	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		intervals := settings.DefaultIntervals()
+		if readJSON(w, r, &intervals) {
+			noContentOr(w, s.accounts.SetIntervals(intervals))
+		}
+	})
 
 	mux.HandleFunc("GET /api/accounts", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.accounts.List()) })
 	mux.HandleFunc("POST /api/accounts", func(w http.ResponseWriter, _ *http.Request) {
@@ -99,11 +114,7 @@ func (s *Server) routes() {
 		writeJSON(w, http.StatusOK, a.settingsResponse())
 	})
 	s.account("PUT /settings", func(w http.ResponseWriter, r *http.Request, a *Account) {
-		u := settingsUpdate{
-			SearchIntervalMinutes: settings.DefaultSearchInterval,
-			CampaignUpdateMinutes: settings.DefaultCampaignUpdate,
-			StallTimeoutMinutes:   settings.DefaultStallTimeout,
-		}
+		var u settingsUpdate
 		if !readJSON(w, r, &u) {
 			return
 		}
@@ -236,15 +247,12 @@ func (s *Server) routes() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-
-	mux.HandleFunc("/api/", http.NotFound)
-	mux.HandleFunc("/", s.static)
 }
 
 // account routes a pattern below /api/accounts/{account}, answering 404 for unknown accounts.
 func (s *Server) account(pattern string, h func(http.ResponseWriter, *http.Request, *Account)) {
 	method, route, _ := strings.Cut(pattern, " ")
-	s.mux.HandleFunc(method+" /api/accounts/{account}"+route, func(w http.ResponseWriter, r *http.Request) {
+	s.api.HandleFunc(method+" /api/accounts/{account}"+route, func(w http.ResponseWriter, r *http.Request) {
 		a := s.accounts.Get(r.PathValue("account"))
 		if a == nil {
 			writeJSON(w, http.StatusNotFound, errorDTO{Message: "This account doesn't exist"})
@@ -319,6 +327,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, a *Account) {
 	if err := rc.Flush(); err != nil {
 		return
 	}
+	token := sessionToken(r)
 	ticker := time.NewTicker(statusInterval)
 	defer ticker.Stop()
 	var previous []byte
@@ -350,6 +359,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, a *Account) {
 		case <-s.stopping:
 			return
 		case <-ticker.C:
+		}
+		if !s.auth.allowed(token) {
+			return
 		}
 	}
 }
@@ -390,6 +402,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 func (s *Server) crossOriginFilter(next http.Handler) http.Handler {
 	extension := http.NewServeMux()
 	for _, pattern := range []string{
+		"POST /api/session/token",
 		"PUT /api/watching",
 		"POST /api/accounts/{account}/pause",
 		"POST /api/accounts/{account}/resume",

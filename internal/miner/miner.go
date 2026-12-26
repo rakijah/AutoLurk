@@ -100,6 +100,7 @@ type Miner struct {
 	work int64
 
 	Settings    *settings.Settings
+	Intervals   settings.Intervals
 	Login       *twitch.Login
 	sessionPath string
 	cache       *CampaignCache
@@ -181,6 +182,7 @@ type elsewhere struct {
 func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *slog.Logger) *Miner {
 	m := &Miner{
 		Settings:         s,
+		Intervals:        settings.DefaultIntervals(),
 		Login:            twitch.NewLogin(),
 		sessionPath:      sessionPath,
 		cache:            cache,
@@ -658,7 +660,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 		}
 		steps = 0
 		if (m.state == Idle || m.watching != nil) && len(m.wantedGames) > 0 && !m.Settings.Paused {
-			set, err := m.wait(ctx, &m.stateChange, m.Settings.SearchInterval())
+			set, err := m.wait(ctx, &m.stateChange, m.Intervals.SearchInterval())
 			if err != nil {
 				return err
 			}
@@ -832,7 +834,7 @@ func (m *Miner) waitForRetry(ctx context.Context, err error, delay time.Duration
 
 func (m *Miner) maintenance(ctx context.Context) error {
 	// Only the wall clock counts, like in delayUntil, or the loop would spin after a clock jump.
-	nextPeriod := time.Now().Add(m.Settings.CampaignUpdateInterval()).Round(0)
+	nextPeriod := time.Now().Add(m.Intervals.CampaignUpdateInterval()).Round(0)
 	for time.Now().Before(nextPeriod) {
 		nextTrigger := nextPeriod
 		for len(m.maintenanceTriggers) > 0 && !m.maintenanceTriggers[0].After(nextTrigger) {

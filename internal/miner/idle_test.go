@@ -644,7 +644,7 @@ func TestIdleBadgeStalls(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
-		trackFor(t, m, m.Settings.StallTimeout())
+		trackFor(t, m, m.Intervals.StallTimeout())
 		wantIdleChannel(t, m, 1)
 		trackFor(t, m, 3*idlePollInterval)
 		wantIdleChannel(t, m, 0)
@@ -791,7 +791,7 @@ func TestIdleBadgeRepeatStartsOver(t *testing.T) {
 			trackFor(t, m, idlePollInterval)
 			wantIdleChannel(t, m, 1)
 		}
-		trackFor(t, m, m.Settings.StallTimeout()+3*idlePollInterval)
+		trackFor(t, m, m.Intervals.StallTimeout()+3*idlePollInterval)
 		wantIdleChannel(t, m, 0)
 	})
 }

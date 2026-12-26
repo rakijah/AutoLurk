@@ -33,6 +33,15 @@ class Accounts {
     localStorage.setItem(STORAGE_KEY, id);
   }
 
+  /** Forgets everything after a logout. */
+  reset() {
+    this.applied = this.requested;
+    this.list = [];
+    this.current = '';
+    setApiAccount('');
+    live.stop();
+  }
+
   async add(): Promise<string> {
     const { id } = await (await sendRoot('POST', 'accounts')).json();
     await this.load();

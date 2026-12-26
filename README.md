@@ -5,10 +5,6 @@
 
 AutoLurk watches Twitch streams for you in the background and earns channel points, watch streaks and drops. It runs as a Docker container with a web interface.
 
-> [!WARNING]
-> AutoLurk is currently designed to be hosted on a home server. The web interface has no password and anyone who can reach it can control it and your linked Twitch accounts. Keep it inside your local network or VPN.
-
-
 ## Features
 
 - A web interface, compatible with desktop and mobile
@@ -27,7 +23,9 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 
 ![The AutoLurk campaigns page](assets/campaigns_page.png)
 
-![The AutoLurk settings page](assets/settings_page.png)
+![The AutoLurk account settings page](assets/settings_page.png)
+
+![The AutoLurk global settings page](assets/global_settings_page.png)
 
 </details>
 
@@ -73,6 +71,18 @@ curl -o .env https://raw.githubusercontent.com/rakijah/AutoLurk/main/.env.exampl
 
 After updating `.env`, restart the server with `docker compose up -d` to make your changes take effect.
 
+### Password
+
+You can set a password for the web interface in the Global Settings.
+
+If you forget the password you set, you can reset it by deleting `auth.json`:
+
+```sh
+docker compose stop
+docker run --rm -v autolurk_data:/data alpine rm /data/auth.json
+docker compose start
+```
+
 ## Optional companion browser extension
 
 AutoLurk notices a stream you watch yourself by its channel points, which takes up to 6 minutes. The extension reports streams you have open to the miner to reduce this delay to a few seconds.
@@ -86,7 +96,7 @@ The files are attached to the [latest release](https://github.com/rakijah/AutoLu
 - **Chrome, Edge, Brave and other Chromium browsers:** unpack `autolurk-chromium-<version>.zip` into a folder you keep. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and select the folder.
 - **Firefox:** open `autolurk-firefox-<version>.xpi` with Firefox.
 
-After that, click on the extension's toolbar button, then **Set up**. Enter the address of your AutoLurk server (including the port) and allow access to it if asked.
+After that, click on the extension's toolbar button, then **Set up**. Enter the address of your AutoLurk server (including the port) and its password (if set), and allow access to it if asked.
 
 ### Updating
 

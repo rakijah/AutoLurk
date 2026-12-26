@@ -1,16 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import PasswordField from '../src/components/PasswordField.svelte';
   import { accounts } from '../src/lib/accounts.svelte';
-  import { errorText, setApiServer } from '../src/lib/api';
+  import { ApiError, errorText, getRoot, sendRoot, setApiServer, setApiToken } from '../src/lib/api';
   import Header from './Header.svelte';
   import { parseServer, permissionFor, readStorage } from './storage';
 
   let address = $state('');
+  let password = $state('');
+  let hasToken = $state(false);
   let busy = $state(false);
   let result = $state<{ kind: 'good' | 'warn' | 'bad'; text: string } | null>(null);
 
   onMount(async () => {
-    address = (await readStorage()).server ?? '';
+    const stored = await readStorage();
+    address = stored.server ?? '';
+    hasToken = !!stored.token;
   });
 
   async function save() {
@@ -29,8 +34,11 @@
         return;
       }
       address = server;
-      await chrome.storage.local.set({ server });
-      result = await test(server);
+      const stored = await readStorage();
+      // A login is only sent to the server it belongs to.
+      const token = stored.server === server ? (stored.token ?? '') : '';
+      await saveServer(server, token);
+      result = (await logIn(server)) ? await test() : { kind: 'bad', text: 'This server needs a password' };
     } catch (e) {
       result = { kind: 'bad', text: errorText(e) };
     } finally {
@@ -38,8 +46,33 @@
     }
   }
 
-  async function test(server: string): Promise<typeof result> {
+  async function saveServer(server: string, token: string) {
+    await chrome.storage.local.set({ server, token });
+    hasToken = token !== '';
     setApiServer(server);
+    setApiToken(token);
+  }
+
+  /** Returns false if the server wants a password and none was entered. */
+  async function logIn(server: string): Promise<boolean> {
+    let session: { passwordSet: boolean; loggedIn: boolean };
+    try {
+      session = await getRoot('session');
+    } catch (e) {
+      // Servers up to version 2.2.0 have no password.
+      if (e instanceof ApiError && e.status === 404) return true;
+      throw e;
+    }
+    if (session.passwordSet && password) {
+      const { token } = await (await sendRoot('POST', 'session/token', { password })).json();
+      await saveServer(server, token);
+      password = '';
+      return true;
+    }
+    return session.loggedIn;
+  }
+
+  async function test(): Promise<typeof result> {
     await accounts.load();
     const status = await chrome.runtime.sendMessage({ type: 'sync' });
     if (status !== 200) return { kind: 'bad', text: 'This version of AutoLurk does not support the extension yet' };
@@ -75,6 +108,13 @@
           required
         />
       </div>
+      <PasswordField
+        id="password"
+        label="Password (if set)"
+        bind:value={password}
+        placeholder={hasToken ? 'Saved' : ''}
+        autocomplete="current-password"
+      />
       <div class="row">
         <button class="primary" disabled={busy}>Save</button>
         <span role="status" class={['wrap', result?.kind]}>{result?.text ?? ''}</span>

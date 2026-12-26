@@ -62,14 +62,16 @@ async function clientId() {
 
 /** Sends the list and returns the status of the answer, 0 if there was none. */
 async function send(list) {
-  const { server } = await chrome.storage.local.get('server');
+  const { server, token } = await chrome.storage.local.get({ server: '', token: '' });
   if (!server) return null;
   let status = 0;
   let reported = false;
   try {
     const response = await fetch(`${server}/api/watching`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      // The login cookie of the web interface isn't meant for the extension.
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
       body: JSON.stringify({ client: await clientId(), watching: list }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
     });
@@ -79,7 +81,7 @@ async function send(list) {
   } catch {
     // Shown by the badge.
   }
-  await chrome.action.setBadgeText({ text: status === 0 ? '!' : '' });
+  await chrome.action.setBadgeText({ text: status === 0 || status === 401 ? '!' : '' });
   await chrome.action.setIcon({ path: reported ? WATCHING_ICON : ICON });
   return status;
 }

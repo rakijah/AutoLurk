@@ -168,9 +168,6 @@ export interface Settings {
   badgeChannels: ChannelEntry[];
   followedBadges: boolean;
   pointsChannels: PointsChannelOptions[];
-  searchIntervalMinutes: number;
-  campaignUpdateMinutes: number;
-  stallTimeoutMinutes: number;
   idleBadges: IdleBadges;
 }
 
@@ -248,4 +245,11 @@ export interface Account
   loggedIn: boolean;
   state: MinerState;
   avatarUrl: string | null;
+}
+
+/** Apply to all accounts. */
+export interface Intervals {
+  searchIntervalMinutes: number;
+  campaignUpdateMinutes: number;
+  stallTimeoutMinutes: number;
 }

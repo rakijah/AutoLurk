@@ -270,34 +270,6 @@
   </label>
 {/snippet}
 
-{#snippet interval(
-  key: 'searchIntervalMinutes' | 'campaignUpdateMinutes' | 'stallTimeoutMinutes',
-  label: string,
-  min: number,
-  max: number,
-  hint: string,
-)}
-  <div class="field">
-    <label for={key}>{label}</label>
-    <input
-      id={key}
-      type="number"
-      {min}
-      {max}
-      step="1"
-      required
-      value={settings?.[key]}
-      aria-describedby="{key}-hint"
-      onchange={(e) => {
-        const input = e.currentTarget;
-        if (input.checkValidity()) update({ [key]: input.valueAsNumber });
-        else input.reportValidity();
-      }}
-    />
-    <p id="{key}-hint" class="small muted">{hint} {min} to {max} minutes.</p>
-  </div>
-{/snippet}
-
 {#snippet toggle(channelId: string, key: 'points' | 'streak' | 'badge', text: string, description: string)}
   <label class="check small" title={description}>
     <input
@@ -443,31 +415,6 @@
           {/snippet}
         </GameList>
       {/if}
-    </section>
-
-    <section class="panel">
-      <h2>Intervals</h2>
-      {@render interval(
-        'searchIntervalMinutes',
-        'Look for better channels every (minutes)',
-        1,
-        60,
-        'Live channels of games ranked above the current one are searched this often, and listed channels are checked for going live. Without your Twitch account.',
-      )}
-      {@render interval(
-        'campaignUpdateMinutes',
-        'Update campaigns every (minutes)',
-        10,
-        360,
-        'Campaigns, drop progress and earned drops are updated this often, and when a campaign starts or ends. With your Twitch account, because Twitch only shows campaigns to logged-in users.',
-      )}
-      {@render interval(
-        'stallTimeoutMinutes',
-        'Try another channel after no drop progress for (minutes)',
-        3,
-        30,
-        'The channel is then skipped for 30 minutes.',
-      )}
     </section>
 
     {#if notifications}

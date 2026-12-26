@@ -5,7 +5,7 @@
   import Avatar from '../src/components/Avatar.svelte';
   import MiningButton from '../src/components/MiningButton.svelte';
   import { accounts } from '../src/lib/accounts.svelte';
-  import { errorText, setApiServer } from '../src/lib/api';
+  import { ApiError, errorText, setApiServer, setApiToken } from '../src/lib/api';
   import type { Account } from '../src/lib/types';
   import Header from './Header.svelte';
   import { readStorage } from './storage';
@@ -16,6 +16,7 @@
   let login = $state<string>();
   let ready = $state(false);
   let error = $state('');
+  let needsLogin = $state(false);
   let actionError = $state('');
 
   const isMine = (a: Account) => login !== undefined && a.username?.toLowerCase() === login;
@@ -35,6 +36,7 @@
       server = stored.server ?? null;
       if (server) {
         setApiServer(server);
+        setApiToken(stored.token ?? '');
         await refresh();
       }
       ready = true;
@@ -47,9 +49,11 @@
     try {
       await accounts.load();
       error = '';
+      needsLogin = false;
       await chrome.action.setBadgeText({ text: '' });
     } catch (e) {
       error = errorText(e);
+      needsLogin = e instanceof ApiError && e.status === 401;
     }
   }
 
@@ -89,6 +93,7 @@
       <div><button class="primary" onclick={openSettings}>Set up</button></div>
     {:else if error}
       <p class="bad" role="alert">{error}</p>
+      {#if needsLogin}<div><button class="primary" onclick={openSettings}>Enter password</button></div>{/if}
     {:else}
       {#if actionError}<p class="bad" role="alert">{actionError}</p>{/if}
       {#each shown as account (account.id)}

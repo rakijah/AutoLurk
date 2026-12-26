@@ -1,4 +1,4 @@
-// Package settings holds the settings of one account.
+// Package settings holds the settings of the accounts.
 package settings
 
 import (
@@ -23,19 +23,8 @@ func (m PriorityMode) Valid() bool {
 	return m == PriorityOnly || m == EndingSoonest || m == LowAvailabilityFirst
 }
 
-const (
-	DefaultSearchInterval = 5
-	MinSearchInterval     = 1
-	MaxSearchInterval     = 60
-	DefaultCampaignUpdate = 60
-	MinCampaignUpdate     = 10
-	MaxCampaignUpdate     = 360
-	DefaultStallTimeout   = 6
-	MinStallTimeout       = 3
-	MaxStallTimeout       = 30
-	// Each tag can take a request per category.
-	MaxIdleTags = 5
-)
+// MaxIdleTags is limited because each tag can take a request per category.
+const MaxIdleTags = 5
 
 // Languages are the stream languages Twitch can filter by. It rejects requests with other ones.
 var Languages = []string{
@@ -58,12 +47,6 @@ type Settings struct {
 	Paused              bool                   `json:"paused"`
 	BadgeChannels       []ChannelEntry         `json:"badgeChannels"`
 	PointsChannels      []PointsChannelOptions `json:"pointsChannels"`
-	// How often live channels are searched for drops that rank higher than the current one.
-	SearchIntervalMinutes int `json:"searchIntervalMinutes"`
-	// How often campaigns, drop progress and claims are updated.
-	CampaignUpdateMinutes int `json:"campaignUpdateMinutes"`
-	// How long a drop may not progress before another channel is tried.
-	StallTimeoutMinutes int `json:"stallTimeoutMinutes"`
 	// Add followed channels to the channel badges when they have a watch badge.
 	FollowedBadges bool `json:"followedBadges"`
 	// Badges that had their channel on the channel badges list or were skipped while idle. They don't add it again and
@@ -148,13 +131,10 @@ func cleaned(values []string, clean func(string) string) []string {
 
 func Default() *Settings {
 	return &Settings{
-		MineBadges:            true,
-		MineEmotes:            true,
-		MineGameItems:         true,
-		PriorityMode:          EndingSoonest,
-		SearchIntervalMinutes: DefaultSearchInterval,
-		CampaignUpdateMinutes: DefaultCampaignUpdate,
-		StallTimeoutMinutes:   DefaultStallTimeout,
+		MineBadges:    true,
+		MineEmotes:    true,
+		MineGameItems: true,
+		PriorityMode:  EndingSoonest,
 	}
 }
 
@@ -181,22 +161,6 @@ func (s *Settings) PointsOptions(id int64) PointsChannelOptions {
 		}
 	}
 	return NewPointsChannelOptions(ChannelEntry{ID: id})
-}
-
-func minutes(value, lo, hi int) time.Duration {
-	return time.Duration(min(max(value, lo), hi)) * time.Minute
-}
-
-func (s *Settings) SearchInterval() time.Duration {
-	return minutes(s.SearchIntervalMinutes, MinSearchInterval, MaxSearchInterval)
-}
-
-func (s *Settings) CampaignUpdateInterval() time.Duration {
-	return minutes(s.CampaignUpdateMinutes, MinCampaignUpdate, MaxCampaignUpdate)
-}
-
-func (s *Settings) StallTimeout() time.Duration {
-	return minutes(s.StallTimeoutMinutes, MinStallTimeout, MaxStallTimeout)
 }
 
 // ChannelEntry is a Twitch channel, kept by its ID. Login, name and avatar are what Twitch reported last.

@@ -2,6 +2,7 @@
   import { GripVertical, Plus, Trash } from '@lucide/svelte';
   import AccountSlots from '../components/AccountSlots.svelte';
   import Avatar from '../components/Avatar.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import MiningButton from '../components/MiningButton.svelte';
   import { accounts } from '../lib/accounts.svelte';
   import { errorText } from '../lib/api';
@@ -15,6 +16,8 @@
   let {}: { status: Status } = $props();
   const id = $props.id();
   let busy = $state(false);
+  let removeDialog = $state<ConfirmDialog>();
+  let removing = $state.raw<Account>();
 
   const byId = $derived(new Map(accounts.list.map((a) => [a.id, a])));
   const reorder = new Reorder(
@@ -47,8 +50,12 @@
     }
   }
 
+  function askRemove(account: Account) {
+    removing = account;
+    removeDialog?.open();
+  }
+
   async function remove(account: Account) {
-    if (!confirm(`Remove ${label(account)}? It is logged out and its settings, history and points are deleted.`)) return;
     await act(async () => {
       await accounts.remove(account.id);
       if (account.id === accounts.current) location.hash = `#${accounts.list[0]?.id ?? ''}/accounts`;
@@ -93,7 +100,7 @@
             aria-label="Remove {label(account)}"
             title={accounts.list.length > 1 ? 'Remove' : "The last account can't be removed"}
             disabled={accounts.list.length < 2}
-            onclick={() => remove(account)}
+            onclick={() => askRemove(account)}
           >
             <Trash size={16} aria-hidden="true" />
           </button>
@@ -106,6 +113,14 @@
   <p class="visually-hidden" aria-live="polite">{reorder.announcement}</p>
   <div><button class="primary" disabled={busy} onclick={add}><Plus size={16} aria-hidden="true" />Add account</button></div>
 </section>
+
+<ConfirmDialog
+  bind:this={removeDialog}
+  title="Remove {label(removing)}?"
+  text="It is logged out and its settings, history and points are deleted."
+  action="Remove account"
+  onconfirm={() => remove(removing!)}
+/>
 
 <style>
   .accounts {
