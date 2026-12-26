@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- An optional password, set on the accounts page, that is needed to open AutoLurk. The browser extension needs it too and must be updated first
+
 ## [2.2.0] - 2026-12-25
 
 ### Added
