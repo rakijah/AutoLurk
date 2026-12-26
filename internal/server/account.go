@@ -284,7 +284,7 @@ func (a *Account) isStale() bool {
 	}
 	updated := m.LastUpdated()
 	return time.Since(a.runningSince) > staleAfter && time.Since(a.loggedInSince) > staleAfter &&
-		(updated.IsZero() || time.Since(updated) > maxUpdateAge(m.Settings.CampaignUpdateInterval()))
+		(updated.IsZero() || time.Since(updated) > maxUpdateAge(m.Intervals.CampaignUpdateInterval()))
 }
 
 func (a *Account) addLog(message string) {
@@ -559,20 +559,17 @@ func (a *Account) settingsResponse() settingsResponse {
 		m := a.miner
 		s := m.Settings
 		dto := settingsDTO{
-			MineBadges:            s.MineBadges,
-			MineEmotes:            s.MineEmotes,
-			MineGameItems:         s.MineGameItems,
-			AvailableDropsCheck:   s.AvailableDropsCheck,
-			PriorityMode:          s.PriorityMode,
-			Priority:              append([]string{}, s.Priority...),
-			Exclude:               append([]string{}, s.Exclude...),
-			BadgeChannels:         []channelEntryDTO{},
-			FollowedBadges:        s.FollowedBadges,
-			PointsChannels:        []pointsChannelOptionsDTO{},
-			SearchIntervalMinutes: s.SearchIntervalMinutes,
-			CampaignUpdateMinutes: s.CampaignUpdateMinutes,
-			StallTimeoutMinutes:   s.StallTimeoutMinutes,
-			IdleBadges:            s.IdleBadges,
+			MineBadges:          s.MineBadges,
+			MineEmotes:          s.MineEmotes,
+			MineGameItems:       s.MineGameItems,
+			AvailableDropsCheck: s.AvailableDropsCheck,
+			PriorityMode:        s.PriorityMode,
+			Priority:            append([]string{}, s.Priority...),
+			Exclude:             append([]string{}, s.Exclude...),
+			BadgeChannels:       []channelEntryDTO{},
+			FollowedBadges:      s.FollowedBadges,
+			PointsChannels:      []pointsChannelOptionsDTO{},
+			IdleBadges:          s.IdleBadges,
 		}
 		r = settingsResponse{Games: []categoryDTO{}, BadgeChannels: []badgeChannelDTO{}, PointsChannels: []pointsChannelDTO{}}
 		for _, c := range s.BadgeChannels {
@@ -604,6 +601,18 @@ func (a *Account) settingsResponse() settingsResponse {
 
 // compareFold compares like an ordinal case-insensitive comparison.
 func compareFold(a, b string) int { return strings.Compare(strings.ToUpper(a), strings.ToUpper(b)) }
+
+// setIntervals applies the intervals of all accounts.
+func (a *Account) setIntervals(i settings.Intervals) {
+	a.miner.Do(func() {
+		// A refresh restarts the campaign update timer.
+		refresh := i.CampaignUpdateMinutes != a.miner.Intervals.CampaignUpdateMinutes
+		a.miner.Intervals = i
+		if refresh {
+			a.miner.RefreshInventory()
+		}
+	})
+}
 
 // updateSettings applies the settings and returns an error message, or "" if they were saved.
 func (a *Account) updateSettings(u settingsUpdate) string {
@@ -654,12 +663,6 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 		s.BadgeChannels = badgeChannels
 		s.PointsChannels = pointsChannels
 		s.FollowedBadges = u.FollowedBadges
-		s.SearchIntervalMinutes = clamp(u.SearchIntervalMinutes, settings.MinSearchInterval, settings.MaxSearchInterval)
-		campaignUpdate := clamp(u.CampaignUpdateMinutes, settings.MinCampaignUpdate, settings.MaxCampaignUpdate)
-		// Restarts the campaign update timer with the new interval.
-		refresh = refresh || campaignUpdate != s.CampaignUpdateMinutes
-		s.CampaignUpdateMinutes = campaignUpdate
-		s.StallTimeoutMinutes = clamp(u.StallTimeoutMinutes, settings.MinStallTimeout, settings.MaxStallTimeout)
 		s.MineBadges = u.MineBadges
 		s.MineEmotes = u.MineEmotes
 		s.MineGameItems = u.MineGameItems
@@ -689,8 +692,6 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 	})
 	return message
 }
-
-func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }
 
 func names(list []string) []string {
 	out := []string{}

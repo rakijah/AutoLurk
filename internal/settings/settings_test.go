@@ -11,7 +11,7 @@ import (
 
 func TestLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	raw := `{"priorityMode": "nonsense", "exclude": ["b", "a", "b"], "searchIntervalMinutes": 500,
+	raw := `{"priorityMode": "nonsense", "exclude": ["b", "a", "b"],
 		"pointsChannels": [{"id": 1, "login": "one", "streak": false}]}`
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 		t.Fatal(err)
@@ -26,11 +26,8 @@ func TestLoad(t *testing.T) {
 	if strings.Join(s.Exclude, ",") != "a,b" {
 		t.Errorf("exclude = %v", s.Exclude)
 	}
-	if !s.MineBadges || s.CampaignUpdateMinutes != DefaultCampaignUpdate {
+	if !s.MineBadges {
 		t.Error("defaults lost")
-	}
-	if s.SearchInterval() != MaxSearchInterval*time.Minute {
-		t.Errorf("search interval = %v", s.SearchInterval())
 	}
 	o := s.PointsOptions(1)
 	if o.Login != "one" || !o.Points || o.Streak || !o.Badge {
@@ -56,7 +53,7 @@ func TestSaveUsesCamelCase(t *testing.T) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"mineBadges", "priorityMode", "pointsChannels", "searchIntervalMinutes", "badgeChannels"} {
+	for _, key := range []string{"mineBadges", "priorityMode", "pointsChannels", "badgeChannels"} {
 		if _, ok := fields[key]; !ok {
 			t.Errorf("missing %s in %s", key, data)
 		}

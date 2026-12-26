@@ -702,7 +702,7 @@ func (m *Miner) applyStreams(channels []*model.Channel, streams map[int64]*model
 
 func (m *Miner) singleChannelLoop(ctx context.Context) error {
 	for {
-		if err := m.delayUntil(ctx, time.Now().Add(m.Settings.SearchInterval())); err != nil {
+		if err := m.delayUntil(ctx, time.Now().Add(m.Intervals.SearchInterval())); err != nil {
 			return err
 		}
 		if m.Settings.Paused {

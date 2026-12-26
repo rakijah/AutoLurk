@@ -282,12 +282,14 @@ func TestCrossOriginRejected(t *testing.T) {
 
 func TestUnreadableFilesStopTheStart(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "accounts.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewManager(dir, log); err == nil {
-		t.Error("started without the account list")
+	for _, name := range []string{"accounts.json", "settings.json"} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NewManager(dir, log); err == nil {
+			t.Errorf("started without %s", name)
+		}
 	}
 	for _, name := range []string{"settings.json", "history.json", "points.json", "notifications.json"} {
 		dir := t.TempDir()

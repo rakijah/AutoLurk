@@ -207,7 +207,7 @@ func (m *Miner) fetchInventory(ctx context.Context) error {
 	m.maintenanceTriggers = nil
 	triggers := map[time.Time]bool{}
 	// Starts and ends before the next regular update get their own update.
-	nextUpdate := time.Now().Add(m.Settings.CampaignUpdateInterval())
+	nextUpdate := time.Now().Add(m.Intervals.CampaignUpdateInterval())
 	for _, c := range campaigns {
 		for _, d := range c.Drops {
 			m.drops[d.ID] = d
@@ -438,7 +438,7 @@ func (m *Miner) checkUncounted(d *model.Drop, uncounted, watched bool) {
 		return
 	}
 	delete(m.uncountedSince, d.ID)
-	m.setAside[d.ID] = now.Add(m.Settings.CampaignUpdateInterval())
+	m.setAside[d.ID] = now.Add(m.Intervals.CampaignUpdateInterval())
 	d.RewardStatus = model.RewardLocked
 	m.printf("Twitch isn't counting %s (%s), choose it on a Twitch channel first", d.RewardsText(), d.Campaign.Name)
 }

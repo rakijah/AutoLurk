@@ -185,20 +185,17 @@ type dropDTO struct {
 }
 
 type settingsDTO struct {
-	MineBadges            bool                      `json:"mineBadges"`
-	MineEmotes            bool                      `json:"mineEmotes"`
-	MineGameItems         bool                      `json:"mineGameItems"`
-	AvailableDropsCheck   bool                      `json:"availableDropsCheck"`
-	PriorityMode          settings.PriorityMode     `json:"priorityMode"`
-	Priority              []string                  `json:"priority"`
-	Exclude               []string                  `json:"exclude"`
-	BadgeChannels         []channelEntryDTO         `json:"badgeChannels"`
-	FollowedBadges        bool                      `json:"followedBadges"`
-	PointsChannels        []pointsChannelOptionsDTO `json:"pointsChannels"`
-	SearchIntervalMinutes int                       `json:"searchIntervalMinutes"`
-	CampaignUpdateMinutes int                       `json:"campaignUpdateMinutes"`
-	StallTimeoutMinutes   int                       `json:"stallTimeoutMinutes"`
-	IdleBadges            settings.IdleBadges       `json:"idleBadges"`
+	MineBadges          bool                      `json:"mineBadges"`
+	MineEmotes          bool                      `json:"mineEmotes"`
+	MineGameItems       bool                      `json:"mineGameItems"`
+	AvailableDropsCheck bool                      `json:"availableDropsCheck"`
+	PriorityMode        settings.PriorityMode     `json:"priorityMode"`
+	Priority            []string                  `json:"priority"`
+	Exclude             []string                  `json:"exclude"`
+	BadgeChannels       []channelEntryDTO         `json:"badgeChannels"`
+	FollowedBadges      bool                      `json:"followedBadges"`
+	PointsChannels      []pointsChannelOptionsDTO `json:"pointsChannels"`
+	IdleBadges          settings.IdleBadges       `json:"idleBadges"`
 }
 
 // settingsUpdate is a settingsDTO as the page sends it; missing channel lists and idle badges keep the current ones.

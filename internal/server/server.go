@@ -72,6 +72,15 @@ func New(accounts *Manager, auth *Auth, files fs.FS, hosts []string, stopping <-
 func (s *Server) apiRoutes() {
 	mux := s.api
 	mux.HandleFunc("PUT /api/password", s.changePassword)
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.accounts.Intervals())
+	})
+	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
+		intervals := settings.DefaultIntervals()
+		if readJSON(w, r, &intervals) {
+			noContentOr(w, s.accounts.SetIntervals(intervals))
+		}
+	})
 
 	mux.HandleFunc("GET /api/accounts", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, s.accounts.List()) })
 	mux.HandleFunc("POST /api/accounts", func(w http.ResponseWriter, _ *http.Request) {
@@ -105,11 +114,7 @@ func (s *Server) apiRoutes() {
 		writeJSON(w, http.StatusOK, a.settingsResponse())
 	})
 	s.account("PUT /settings", func(w http.ResponseWriter, r *http.Request, a *Account) {
-		u := settingsUpdate{
-			SearchIntervalMinutes: settings.DefaultSearchInterval,
-			CampaignUpdateMinutes: settings.DefaultCampaignUpdate,
-			StallTimeoutMinutes:   settings.DefaultStallTimeout,
-		}
+		var u settingsUpdate
 		if !readJSON(w, r, &u) {
 			return
 		}

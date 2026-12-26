@@ -196,6 +196,8 @@ func TestLoginRequired(t *testing.T) {
 		{"PATCH", "/api/session", 401, 404},
 		{"PUT", "/api/watching", 401, 400},
 		{"PUT", "/api/password", 401, 400},
+		{"GET", "/api/settings", 401, 200},
+		{"PUT", "/api/settings", 401, 400},
 	} {
 		for name, c := range map[string]struct {
 			header map[string]string

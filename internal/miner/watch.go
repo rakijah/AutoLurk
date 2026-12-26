@@ -525,7 +525,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			m.pausedOutside = true
 		} else if stalled {
 			m.pausedOutside = false
-			m.printf("No drop progress on %s for %.0f minutes, looking for another channel", ch.Name(), m.Settings.StallTimeout().Minutes())
+			m.printf("No drop progress on %s for %.0f minutes, looking for another channel", ch.Name(), m.Intervals.StallTimeout().Minutes())
 			m.stalled[ch.ID] = time.Now().Add(stallSkip)
 			m.stopWatching()
 			m.requestRegather()
@@ -609,7 +609,7 @@ func (m *Miner) noteProgress(drop *model.Drop) {
 }
 
 func (m *Miner) isStalled(ch *model.Channel) bool {
-	if time.Since(m.progressAt) < m.Settings.StallTimeout() {
+	if time.Since(m.progressAt) < m.Intervals.StallTimeout() {
 		return false
 	}
 	c := m.activeCampaign(ch)
