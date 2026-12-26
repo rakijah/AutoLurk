@@ -77,7 +77,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: src/AutoLurk.Client
+        working-directory: src/frontend
     env:
       WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
       WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -98,7 +98,7 @@ jobs:
 
       - run: npm ci && npm run build:extension
 
-      - working-directory: src/AutoLurk.Client/dist-extension/chromium
+      - working-directory: src/frontend/dist-extension/chromium
         run: zip -qr "$RUNNER_TEMP/extension/autolurk-chromium-$VERSION.zip" .
 
       # The release goes out without the Firefox file if Mozilla doesn't sign it.

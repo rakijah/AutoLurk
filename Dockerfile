@@ -1,18 +1,18 @@
 FROM --platform=$BUILDPLATFORM node:26-slim AS client
-WORKDIR /src/src/AutoLurk.Client
-COPY src/AutoLurk.Client/package.json src/AutoLurk.Client/package-lock.json ./
+WORKDIR /src/frontend
+COPY src/frontend/package.json src/frontend/package-lock.json ./
 RUN npm ci
-COPY src/AutoLurk.Client/ ./
+COPY src/frontend/ ./
 RUN npm run check && npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27 AS server
 ARG TARGETOS TARGETARCH TARGETVARIANT
-WORKDIR /src
-COPY go.mod go.sum ./
+WORKDIR /src/backend
+COPY src/backend/go.mod src/backend/go.sum ./
 RUN go mod download
-COPY cmd/ cmd/
-COPY internal/ internal/
-COPY --from=client /src/internal/server/wwwroot/dist internal/server/wwwroot/dist
+COPY src/backend/cmd/ cmd/
+COPY src/backend/internal/ internal/
+COPY --from=client /src/backend/internal/server/wwwroot/dist internal/server/wwwroot/dist
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
     go build -trimpath -ldflags="-s -w" -o /out/autolurk ./cmd/autolurk && mkdir /out/data
 

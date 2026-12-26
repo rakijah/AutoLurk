@@ -15,7 +15,7 @@ notifications.json
 node_modules/
 
 # Built web interface
-internal/server/wwwroot/dist/
+src/backend/internal/server/wwwroot/dist/
 
 # Built browser extension
-src/AutoLurk.Client/dist-extension/
+src/frontend/dist-extension/
