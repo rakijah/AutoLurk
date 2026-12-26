@@ -65,16 +65,7 @@
       required
       minlength={MIN_LENGTH}
       autocomplete="new-password"
-      aria-describedby="password-hint"
     />
-    <p id="password-hint" class="small muted">
-      At least {MIN_LENGTH} characters.
-      {#if session.passwordSet}
-        Changing it logs out all other browsers and the browser extension.
-      {:else}
-        Needed to open AutoLurk once it is set, also in the browser extension.
-      {/if}
-    </p>
     <div class="row">
       <button class="primary" disabled={busy}>{session.passwordSet ? 'Change password' : 'Set password'}</button>
       {#if session.passwordSet}
