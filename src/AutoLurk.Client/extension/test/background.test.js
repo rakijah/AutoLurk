@@ -30,6 +30,7 @@ function browser(local = { server: 'http://server:8080', client: 'c' }) {
       Date: { now: () => b.now },
       fetch: async (url, init) => {
         if (b.status === 0) throw new TypeError('failed');
+        b.authorization = init.headers.Authorization;
         b.requests.push({ url, ...JSON.parse(init.body) });
         return { status: b.status, ok: b.status === 200, json: async () => ({ accounts: b.accounts }) };
       },
@@ -129,6 +130,21 @@ test('shows when the server is not reachable', async () => {
   assert.equal(b.badge, '!');
   b.status = 200;
   assert.equal(await b.sync(), 200);
+  assert.equal(b.badge, '');
+});
+
+test('sends the login and shows when it is refused', async () => {
+  const b = browser();
+  await b.playing(1, ['one']);
+  assert.equal(b.authorization, undefined);
+  b.local.token = 'secret';
+  b.status = 401;
+  assert.equal(await b.sync(), 401);
+  assert.equal(b.authorization, 'Bearer secret');
+  assert.equal(b.badge, '!');
+  assert.equal(b.icon, 'icons/16.png');
+  b.status = 200;
+  await b.sync();
   assert.equal(b.badge, '');
 });
 

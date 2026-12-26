@@ -1,10 +1,12 @@
 export interface Stored {
   server?: string;
+  /** The login of this extension, if the server has a password. */
+  token?: string;
   /** The Twitch login of this browser. */
   login?: string;
 }
 
-export const readStorage = (): Promise<Stored> => chrome.storage.local.get(['server', 'login']);
+export const readStorage = (): Promise<Stored> => chrome.storage.local.get(['server', 'token', 'login']);
 
 /** Returns the origin of an address, which may lack "http://". */
 export function parseServer(input: string): string | null {
