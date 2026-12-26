@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-26
+
 ### Added
 
 - An optional password, set in the Global Settings, that is needed to open AutoLurk. The browser extension needs it too and must be updated first
