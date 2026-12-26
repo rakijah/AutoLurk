@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Menu, X } from '@lucide/svelte';
+  import { Menu, Settings as Cog, X } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import AccountSelect from './components/AccountSelect.svelte';
   import Toasts from './components/Toasts.svelte';
@@ -12,6 +12,7 @@
   import Accounts from './pages/Accounts.svelte';
   import Campaigns from './pages/Campaigns.svelte';
   import ChannelPoints from './pages/ChannelPoints.svelte';
+  import GlobalSettings from './pages/GlobalSettings.svelte';
   import Log from './pages/Log.svelte';
   import Settings from './pages/Settings.svelte';
   import Status from './pages/Status.svelte';
@@ -20,12 +21,13 @@
     status: { title: 'Status', component: Status },
     campaigns: { title: 'Campaigns', component: Campaigns },
     points: { title: 'Summary', component: ChannelPoints },
-    settings: { title: 'Settings', component: Settings },
+    settings: { title: 'Account Settings', component: Settings },
     log: { title: 'Log', component: Log },
     accounts: { title: 'Accounts', component: Accounts },
+    global: { title: 'Global Settings', component: GlobalSettings },
   };
   type Page = keyof typeof pages;
-  const linked = Object.entries(pages).filter(([name]) => name !== 'accounts');
+  const linked = Object.entries(pages).filter(([name]) => name !== 'accounts' && name !== 'global');
 
   /** The hash is "#account/page", or "#page" for the selected account. */
   const parseHash = () => {
@@ -122,6 +124,17 @@
     <nav class="inline" aria-label="Pages">
       {@render links()}
     </nav>
+    {#if accounts.list.length > 0}
+      <a
+        class="button icon cog"
+        href="#{accounts.current}/global"
+        aria-label="Global Settings"
+        title="Global Settings"
+        aria-current={page === 'global' ? 'page' : undefined}
+      >
+        <Cog size={20} aria-hidden="true" />
+      </a>
+    {/if}
   </header>
 
   <!-- A click on the dialog itself is a click on the backdrop. -->
@@ -208,10 +221,22 @@
     outline-offset: -2px;
   }
 
-  .menu {
-    display: none;
+  .menu,
+  .cog {
     border-color: transparent;
     background: none;
+  }
+
+  .menu {
+    display: none;
+  }
+
+  .cog {
+    margin-inline-start: auto;
+  }
+
+  .cog[aria-current] {
+    color: var(--accent);
   }
 
   /* The inline links need about 45rem next to the name and account. */
@@ -219,7 +244,7 @@
     header {
       flex-wrap: nowrap;
       column-gap: 0.5rem;
-      padding-inline: 0.5rem 1rem;
+      padding-inline: 0.5rem;
     }
 
     .menu {
@@ -228,6 +253,10 @@
 
     .account {
       margin-inline-start: auto;
+    }
+
+    .cog {
+      margin-inline-start: 0;
     }
 
     .inline {
