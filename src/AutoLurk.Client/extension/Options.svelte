@@ -110,7 +110,7 @@
       </div>
       <PasswordField
         id="password"
-        label="Password (if the server has one)"
+        label="Password (if set)"
         bind:value={password}
         placeholder={hasToken ? 'Saved' : ''}
         autocomplete="current-password"
