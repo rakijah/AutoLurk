@@ -2,11 +2,28 @@ type Method = 'POST' | 'PUT' | 'DELETE';
 
 let account = '';
 let server = '';
+let token = '';
+let unauthorized = () => {};
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 
 export const setApiAccount = (id: string) => (account = id);
 
 /** Sends requests to another origin than the page's. */
 export const setApiServer = (origin: string) => (server = origin);
+
+/** Sends a login with every request, instead of the cookie of the page. */
+export const setApiToken = (value: string) => (token = value);
+
+/** Called when the server wants a login. */
+export const onUnauthorized = (handler: () => void) => (unauthorized = handler);
 
 /** Requests below are for the selected account. */
 export async function get<T>(path: string): Promise<T> {
@@ -26,11 +43,14 @@ export async function sendRoot(method: Method, path: string, body?: unknown): Pr
 }
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
   let response: Response;
   try {
     response = await fetch(`${server}/api/${path}`, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -41,7 +61,8 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
       (data) => data?.message,
       () => null,
     );
-    throw new Error(message ?? `The server answered ${response.status}`);
+    if (response.status === 401) unauthorized();
+    throw new ApiError(message ?? `The server answered ${response.status}`, response.status);
   }
   return response;
 }

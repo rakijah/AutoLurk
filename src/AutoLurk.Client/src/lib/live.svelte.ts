@@ -1,3 +1,4 @@
+import { session } from './session.svelte';
 import type { Status } from './types';
 
 const RECONNECT_DELAY = 5000;
@@ -22,6 +23,21 @@ class Live {
     this.connect();
   }
 
+  stop() {
+    this.source?.close();
+    this.source = null;
+    this.account = '';
+    this.status = null;
+    this.connected = false;
+  }
+
+  /** Opens the stream again with the current login. */
+  reconnect() {
+    if (!this.source) return;
+    this.source.close();
+    this.connect();
+  }
+
   private connect() {
     const source = new EventSource(`/api/accounts/${this.account}/events`);
     this.source = source;
@@ -31,10 +47,12 @@ class Live {
     };
     source.onerror = () => {
       this.connected = false;
-      if (source.readyState === EventSource.CLOSED)
-        setTimeout(() => {
-          if (this.source === source) this.connect();
-        }, RECONNECT_DELAY);
+      if (source.readyState !== EventSource.CLOSED) return;
+      // The stream doesn't tell why it was refused. Without a login, the app stops it.
+      session.load().catch(() => {});
+      setTimeout(() => {
+        if (this.source === source) this.connect();
+      }, RECONNECT_DELAY);
     };
   }
 }

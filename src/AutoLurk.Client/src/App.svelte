@@ -1,11 +1,13 @@
 <script lang="ts">
   import { Menu, X } from '@lucide/svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import AccountSelect from './components/AccountSelect.svelte';
   import Toasts from './components/Toasts.svelte';
+  import Unlock from './components/Unlock.svelte';
   import { accounts } from './lib/accounts.svelte';
-  import { errorText } from './lib/api';
+  import { errorText, onUnauthorized } from './lib/api';
   import { live } from './lib/live.svelte';
+  import { session } from './lib/session.svelte';
   import { toast } from './lib/toasts.svelte';
   import Accounts from './pages/Accounts.svelte';
   import Campaigns from './pages/Campaigns.svelte';
@@ -38,7 +40,14 @@
   const Current = $derived(pages[page].component);
   const username = $derived(live.status?.login.username);
 
-  onMount(start);
+  onMount(() => {
+    onUnauthorized(() => session.load().catch(() => {}));
+    start();
+  });
+
+  $effect(() => {
+    if (session.loggedIn === false) untrack(() => accounts.reset());
+  });
 
   // Channels in the watch slots at the last status, to tell when a slot changes.
   let watched: { account: string; ids: string[] } | null = null;
@@ -61,8 +70,10 @@
 
   async function start() {
     try {
-      await accounts.load();
+      await session.load();
       error = '';
+      if (!session.loggedIn) return;
+      await accounts.load();
       navigate();
     } catch (e) {
       error = errorText(e);
@@ -83,7 +94,7 @@
 
 <svelte:window onhashchange={() => accounts.list.length > 0 && navigate()} />
 <svelte:head>
-  <title>{pages[page].title} - AutoLurk</title>
+  <title>{session.loggedIn === false ? 'Log in' : pages[page].title} - AutoLurk</title>
 </svelte:head>
 
 {#snippet links(onclick?: () => void)}
@@ -92,56 +103,60 @@
   {/each}
 {/snippet}
 
-<header>
-  <button class="icon menu" aria-label="Menu" onclick={() => drawer?.showModal()}>
-    <Menu size={20} aria-hidden="true" />
-  </button>
-  <span class="name"><img src="/icon.svg" alt="" width="20" height="20" />AutoLurk</span>
-  {#if accounts.list.length > 0}
-    <div class="account">
-      <AccountSelect
-        onselect={(id) => (location.hash = `#${id}/${page}`)}
-        onmanage={() => (location.hash = `#${accounts.current}/accounts`)}
-      />
-    </div>
-  {/if}
-  <nav class="inline" aria-label="Pages">
-    {@render links()}
-  </nav>
-</header>
-
-<!-- A click on the dialog itself is a click on the backdrop. -->
-<dialog
-  class="drawer"
-  bind:this={drawer}
-  aria-label="Menu"
-  onclick={(e) => e.target === drawer && drawer.close()}
->
-  <div class="drawer-head">
+{#if session.loggedIn === false}
+  <Unlock onlogin={start} />
+{:else if session.loggedIn || error}
+  <header>
+    <button class="icon menu" aria-label="Menu" onclick={() => drawer?.showModal()}>
+      <Menu size={20} aria-hidden="true" />
+    </button>
     <span class="name"><img src="/icon.svg" alt="" width="20" height="20" />AutoLurk</span>
-    <button class="icon" aria-label="Close menu" onclick={() => drawer?.close()}><X size={20} aria-hidden="true" /></button>
-  </div>
-  <nav aria-label="Pages">
-    {@render links(() => drawer?.close())}
-  </nav>
-</dialog>
+    {#if accounts.list.length > 0}
+      <div class="account">
+        <AccountSelect
+          onselect={(id) => (location.hash = `#${id}/${page}`)}
+          onmanage={() => (location.hash = `#${accounts.current}/accounts`)}
+        />
+      </div>
+    {/if}
+    <nav class="inline" aria-label="Pages">
+      {@render links()}
+    </nav>
+  </header>
 
-<main>
-  {#if !live.connected && live.status}
-    <p class="offline bad" role="status">Connection to the server lost. Reconnecting.</p>
-  {/if}
-  {#if error}
-    <p class="offline bad" role="alert">{error}</p>
-  {/if}
-  <h1>{pages[page].title}</h1>
-  {#if live.status}
-    {#key accounts.current}
-      <Current status={live.status} />
-    {/key}
-  {:else}
-    <p class="muted" role="status">Connecting to the server</p>
-  {/if}
-</main>
+  <!-- A click on the dialog itself is a click on the backdrop. -->
+  <dialog
+    class="drawer"
+    bind:this={drawer}
+    aria-label="Menu"
+    onclick={(e) => e.target === drawer && drawer.close()}
+  >
+    <div class="drawer-head">
+      <span class="name"><img src="/icon.svg" alt="" width="20" height="20" />AutoLurk</span>
+      <button class="icon" aria-label="Close menu" onclick={() => drawer?.close()}><X size={20} aria-hidden="true" /></button>
+    </div>
+    <nav aria-label="Pages">
+      {@render links(() => drawer?.close())}
+    </nav>
+  </dialog>
+
+  <main>
+    {#if !live.connected && live.status}
+      <p class="offline bad" role="status">Connection to the server lost. Reconnecting.</p>
+    {/if}
+    {#if error}
+      <p class="offline bad" role="alert">{error}</p>
+    {/if}
+    <h1>{pages[page].title}</h1>
+    {#if live.status}
+      {#key accounts.current}
+        <Current status={live.status} />
+      {/key}
+    {:else}
+      <p class="muted" role="status">Connecting to the server</p>
+    {/if}
+  </main>
+{/if}
 
 <Toasts />
 

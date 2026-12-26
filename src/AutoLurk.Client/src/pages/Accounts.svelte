@@ -3,6 +3,7 @@
   import AccountSlots from '../components/AccountSlots.svelte';
   import Avatar from '../components/Avatar.svelte';
   import MiningButton from '../components/MiningButton.svelte';
+  import PasswordPanel from '../components/PasswordPanel.svelte';
   import { accounts } from '../lib/accounts.svelte';
   import { errorText } from '../lib/api';
   import { toast, toastError } from '../lib/toasts.svelte';
@@ -106,6 +107,8 @@
   <p class="visually-hidden" aria-live="polite">{reorder.announcement}</p>
   <div><button class="primary" disabled={busy} onclick={add}><Plus size={16} aria-hidden="true" />Add account</button></div>
 </section>
+
+<PasswordPanel />
 
 <style>
   .accounts {
