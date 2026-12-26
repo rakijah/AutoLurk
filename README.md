@@ -71,7 +71,7 @@ After updating `.env`, restart the server with `docker compose up -d` to make yo
 
 ### Password
 
-You can set a password for the web interface on the Accounts page (**Manage accounts** in the account menu).
+You can set a password for the web interface in the Global Settings.
 
 If you forget the password you set, you can reset it by deleting `auth.json`:
 
