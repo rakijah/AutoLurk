@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="src/AutoLurk.Client/public/icon.svg" alt="" width="48" height="48" align="absmiddle">
+  <img src="src/frontend/public/icon.svg" alt="" width="48" height="48" align="absmiddle">
   AutoLurk
 </h1>
 
@@ -116,18 +116,19 @@ Requires Go 1.27 and Node.js 24 or newer.
 Run the server, then the frontend with live reload on `http://localhost:5173`:
 
 ```sh
+cd src/backend
 go run ./cmd/autolurk
 ```
 
 ```sh
-cd src/AutoLurk.Client
+cd src/frontend
 npm ci
 npm run dev
 ```
 
-The server keeps its data in `data` in the current folder, or in the folder set with `AUTOLURK_DATA`. `npm run build` puts the frontend into `internal/server/wwwroot/dist`, which is built into the server binary. Set `AUTOLURK_WWWROOT` to a folder to serve the frontend from there instead.
+The server keeps its data in `data` in the current folder, or in the folder set with `AUTOLURK_DATA`. `npm run build` puts the frontend into `src/backend/internal/server/wwwroot/dist`, which is built into the server binary. Set `AUTOLURK_WWWROOT` to a folder to serve the frontend from there instead.
 
-`npm run build:extension` builds the browser extension into `src/AutoLurk.Client/dist-extension`, with a folder for Chromium and one for Firefox.
+`npm run build:extension` builds the browser extension into `src/frontend/dist-extension`, with a folder for Chromium and one for Firefox.
 
 To build the Docker image locally:
 

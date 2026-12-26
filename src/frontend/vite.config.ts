@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [svelte()],
   build: {
-    outDir: '../../internal/server/wwwroot/dist',
+    outDir: '../backend/internal/server/wwwroot/dist',
     emptyOutDir: true,
   },
   server: {

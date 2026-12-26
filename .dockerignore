@@ -1,9 +1,6 @@
 *
-!go.mod
-!go.sum
-!cmd
-!internal
-!src/AutoLurk.Client
+!src/backend
+!src/frontend
 **/node_modules
-internal/server/wwwroot/dist
+src/backend/internal/server/wwwroot/dist
 **/*_test.go

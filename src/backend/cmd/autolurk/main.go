@@ -59,7 +59,7 @@ func run(addr string, log *slog.Logger) error {
 		files = os.DirFS(dir)
 	}
 	if _, err := fs.Stat(files, "index.html"); err != nil {
-		log.Warn("The web interface is missing, build it with npm run build in src/AutoLurk.Client")
+		log.Warn("The web interface is missing, build it with npm run build in src/frontend")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
