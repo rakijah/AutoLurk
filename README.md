@@ -23,7 +23,9 @@ AutoLurk watches Twitch streams for you in the background and earns channel poin
 
 ![The AutoLurk campaigns page](assets/campaigns_page.png)
 
-![The AutoLurk settings page](assets/settings_page.png)
+![The AutoLurk account settings page](assets/settings_page.png)
+
+![The AutoLurk global settings page](assets/global_settings_page.png)
 
 </details>
 
