@@ -213,6 +213,12 @@ progress::-moz-progress-bar {
   justify-content: space-between;
 }
 
+.with-help {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .muted {
   color: var(--muted);
 }

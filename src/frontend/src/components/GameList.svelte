@@ -5,6 +5,7 @@
   import { toast, toastError } from '../lib/toasts.svelte';
   import type { Category } from '../lib/types';
   import Avatar from './Avatar.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Spinner from './Spinner.svelte';
 
   /** Without a boxArtUrl no picture is shown. */
@@ -25,6 +26,7 @@
     details,
     controls,
     hint,
+    children,
     actions,
     avatar,
     onchange,
@@ -46,8 +48,11 @@
     notify?: boolean;
     details?: Snippet<[string]>;
     controls?: Snippet<[string]>;
+    /** Shown by a question mark icon next to the title. */
     hint?: Snippet;
-    /** Shown next to the title. */
+    /** Shown above the list. */
+    children?: Snippet;
+    /** Shown at the end of the title row. */
     actions?: Snippet;
     /** Shows a picture slot before each name; null leaves it empty. */
     avatar?: (name: string) => string | null | undefined;
@@ -190,10 +195,13 @@
 
 <svelte:element this={embedded ? 'div' : 'section'} class={embedded ? 'list' : 'panel'}>
   <div class="row spread">
-    <svelte:element this={embedded ? 'h3' : 'h2'}>{title}</svelte:element>
+    <div class="with-help">
+      <svelte:element this={embedded ? 'h3' : 'h2'}>{title}</svelte:element>
+      {#if hint}<HelpTip id="{id}-hint" label={title}>{@render hint()}</HelpTip>{/if}
+    </div>
     {@render actions?.()}
   </div>
-  {@render hint?.()}
+  {@render children?.()}
   {#if names.length > 0}
     <svelte:element this={ordered ? 'ol' : 'ul'} class="names" bind:this={reorder.list}>
       {#each reorder.shown as name (name)}
@@ -254,6 +262,7 @@
         aria-controls={hasDropdown ? `${id}-listbox` : undefined}
         aria-activedescendant={expanded && active >= 0 ? `${id}-option-${active}` : undefined}
         aria-invalid={invalid ? true : undefined}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         oninput={hasDropdown ? typed : () => (invalid = false)}
         onkeydown={keydown}
         onfocus={() => hasDropdown && (open = true)}

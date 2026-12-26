@@ -2,6 +2,7 @@
   import { ChevronDown, ChevronUp, Eye, EyeOff, Pause, PinOff, Play, Plus, SkipForward } from '@lucide/svelte';
   import { tick } from 'svelte';
   import Avatar from '../components/Avatar.svelte';
+  import HelpTip from '../components/HelpTip.svelte';
   import Login from '../components/Login.svelte';
   import Menu from '../components/Menu.svelte';
   import PointsBadges from '../components/PointsBadges.svelte';
@@ -103,9 +104,8 @@
 
   function outsideText(watch: OutsideWatch) {
     if (watch.kind === 'drop') return 'Your drop progress is counted on this channel instead.';
-    return status.dropPausedOutside
-      ? 'Drop progress is paused while it is open, because Twitch counts drops on only one stream. Close it to continue.'
-      : 'Earning channel points elsewhere. AutoLurk watches one channel less while it is open.';
+    if (!status.dropPausedOutside) return null;
+    return 'Drop progress is paused while it is open, because Twitch counts drops on only one stream. Close it to continue.';
   }
 
   function channelText(channel: Channel) {
@@ -248,9 +248,17 @@
       {#if outside.length > 0}
         {#each outside as watch (watch.kind + watch.login)}
           {@render slotChannel(watch.channel, watch.login, watch.name, watch.avatarUrl, watch.inPointsList ? undefined : watch)}
-          <p class="warn">Watched externally</p>
+          {const text = $derived(outsideText(watch))}
+          <div class="with-help">
+            <p class="warn">Watched externally</p>
+            {#if !text}
+              <HelpTip id="outside-{watch.login}-hint" label="Watched externally">
+                Earning channel points elsewhere. AutoLurk watches one channel less while it is open.
+              </HelpTip>
+            {/if}
+          </div>
           {@render badges(watch.channel)}
-          <p class="small muted wrap">{outsideText(watch)}</p>
+          {#if text}<p class="small muted wrap">{text}</p>{/if}
         {/each}
       {:else if channel}
         {@render slotChannel(channel, channel.login, channel.name, channel.avatarUrl)}
@@ -365,7 +373,6 @@
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    align-items: start;
     gap: 1rem;
   }
 
