@@ -239,8 +239,8 @@
     color: var(--accent);
   }
 
-  /* The inline links need about 45rem next to the name and account. */
-  @media (width < 48rem) {
+  /* The header needs about 59rem in one line with a long account name. */
+  @media (width < 60rem) {
     header {
       flex-wrap: nowrap;
       column-gap: 0.5rem;
