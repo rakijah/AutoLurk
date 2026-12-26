@@ -89,7 +89,7 @@
     <form novalidate aria-labelledby="intervals-heading" onsubmit={save}>
       {#each fields as { key, label, min, max, hint } (key)}
         <div class="field">
-          <div class="label">
+          <div class="with-help">
             <label for={key}>{label}</label>
             <HelpTip id="{key}-hint" {label}>{hint}</HelpTip>
           </div>
@@ -124,12 +124,6 @@
 
   .field {
     display: grid;
-    gap: 0.25rem;
-  }
-
-  .label {
-    display: flex;
-    align-items: center;
     gap: 0.25rem;
   }
 

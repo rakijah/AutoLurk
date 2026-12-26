@@ -3,6 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import FollowsDialog from '../components/FollowsDialog.svelte';
   import GameList from '../components/GameList.svelte';
+  import HelpTip from '../components/HelpTip.svelte';
   import { errorText, get, send } from '../lib/api';
   import { searchCategories } from '../lib/categories';
   import { channelKey, channelLabel, lookUpChannel } from '../lib/channels';
@@ -259,11 +260,12 @@
   </label>
 {/snippet}
 
-{#snippet idleOption(key: 'enabled' | 'matchAllTags' | 'recommendedCategories', label: string)}
+{#snippet idleOption(key: 'enabled' | 'matchAllTags' | 'recommendedCategories', label: string, describedBy?: string)}
   <label class="check">
     <input
       type="checkbox"
       checked={settings?.idleBadges[key]}
+      aria-describedby={describedBy}
       onchange={(e) => updateIdle({ [key]: e.currentTarget.checked })}
     />
     {label}
@@ -307,17 +309,26 @@
           <option value="lowAvailabilityFirst">All games, least time to spare first</option>
         </select>
       </div>
-      <fieldset disabled={settings.priorityMode === 'priorityOnly'} aria-describedby="types-hint">
-        <legend>Drop types for other games</legend>
+      <fieldset
+        disabled={settings.priorityMode === 'priorityOnly'}
+        aria-labelledby="types-label"
+        aria-describedby="types-hint"
+      >
+        <!-- Buttons in the legend work even while the fieldset is disabled. -->
+        <legend>
+          <span class="with-help">
+            <span id="types-label">Drop types for other games</span>
+            <HelpTip id="types-hint" label="Drop types for other games">
+              {settings.priorityMode === 'priorityOnly'
+                ? 'Only used when mining all games. Categories in the whitelist are mined with all drop types.'
+                : 'Categories in the whitelist are mined first, with all drop types.'}
+            </HelpTip>
+          </span>
+        </legend>
         {@render option('mineBadges', 'Badges')}
         {@render option('mineEmotes', 'Emotes')}
         {@render option('mineGameItems', 'Game items')}
       </fieldset>
-      <p id="types-hint" class="small muted">
-        {settings.priorityMode === 'priorityOnly'
-          ? 'Only used when mining all games. Categories in the whitelist are mined with all drop types.'
-          : 'Categories in the whitelist are mined first, with all drop types.'}
-      </p>
       {@render option('availableDropsCheck', 'Only use channels that list the drop')}
       <GameList
         embedded
@@ -350,12 +361,10 @@
       onchange={(keys) => update({ badgeChannels: keys.map(badgeEntry) })}
     >
       {#snippet hint()}
-        <p class="small muted">
-          Badges that streamers set up for their own channel. A listed channel is watched first while it is live, and
-          removed from the list once its watch badge is earned or has ended.
-        </p>
-        {@render option('followedBadges', 'Automatically earn badges for followed channels')}
+        Badges that streamers set up for their own channel. A listed channel is watched first while it is live, and
+        removed from the list once its watch badge is earned or has ended.
       {/snippet}
+      {@render option('followedBadges', 'Automatically earn badges for followed channels')}
       {#snippet details(key)}
         {const info = $derived(badgeChannels.find((b) => String(b.id) === key))}
         <p class="small {info?.state === 'notFound' ? 'bad' : 'muted'}">{badgeText(info)}</p>
@@ -364,13 +373,15 @@
 
     <section class="panel">
       {const idle = $derived(settings.idleBadges)}
-      <h2>Idle channel badges</h2>
-      {@render idleOption('enabled', 'Mine channel badges while idle')}
-      <p class="small muted">
-        Once there is nothing else to watch, a live channel with a watch badge is searched and watched until its badge is
-        earned. Drops, streaks and channel points come first. After a start, a pause or a stream open outside AutoLurk, the
-        search waits 6 minutes.
-      </p>
+      <div class="with-help">
+        <h2>Idle channel badges</h2>
+        <HelpTip id="idle-hint" label="Idle channel badges">
+          Once there is nothing else to watch, a live channel with a watch badge is searched and watched until its badge
+          is earned. Drops, streaks and channel points come first. After a start, a pause or a stream open outside
+          AutoLurk, the search waits 6 minutes.
+        </HelpTip>
+      </div>
+      {@render idleOption('enabled', 'Mine channel badges while idle', 'idle-hint')}
       {#if idle.enabled}
         {#if idle.categories.length === 0 && !idle.recommendedCategories}
           <p class="small warn">Add a category or turn on recommended categories, or nothing is searched.</p>
@@ -386,9 +397,9 @@
           onchange={(categories) => updateIdle({ categories })}
         >
           {#snippet hint()}
-            <p class="small muted">Searched from top to bottom. Categories in the blacklist are skipped.</p>
-            {@render idleOption('recommendedCategories', 'Also search the categories Twitch recommends to you')}
+            Searched from top to bottom. Categories in the blacklist are skipped.
           {/snippet}
+          {@render idleOption('recommendedCategories', 'Also search the categories Twitch recommends to you')}
         </GameList>
         <GameList
           embedded
@@ -410,9 +421,7 @@
           normalize={cleanTag}
           onchange={(tags) => updateIdle({ tags })}
         >
-          {#snippet hint()}
-            {@render idleOption('matchAllTags', 'Only streams with all of these tags, instead of any')}
-          {/snippet}
+          {@render idleOption('matchAllTags', 'Only streams with all of these tags, instead of any')}
         </GameList>
       {/if}
     </section>
@@ -503,10 +512,8 @@
       </button>
     {/snippet}
     {#snippet hint()}
-      <p class="small muted">
-        Live channels in this list are watched for channel points when no drop is being mined, two at a time, top of
-        the list first. A watch streak on a listed channel is kept before anything else.
-      </p>
+      Live channels in this list are watched for channel points when no drop is being mined, two at a time, top of the
+      list first. A watch streak on a listed channel is kept before anything else.
     {/snippet}
     {#snippet details(key)}
       {const info = $derived(pointsChannels.find((p) => String(p.id) === key))}

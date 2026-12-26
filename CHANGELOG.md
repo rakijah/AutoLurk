@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format is based on 
 
 - The settings page is now called Account Settings
 - The intervals moved to the new Global Settings page and apply to all accounts. The values of the first account are kept
+- Explanations in the Account Settings and of externally watched channels are now shown by question mark icons
 
 ## [2.2.0] - 2026-12-25
 
