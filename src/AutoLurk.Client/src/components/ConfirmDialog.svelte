@@ -24,7 +24,7 @@
 </script>
 
 <dialog bind:this={dialog} role="alertdialog" aria-labelledby="{id}-title" aria-describedby="{id}-text">
-  <h2 id="{id}-title">{title}</h2>
+  <h2 id="{id}-title" class="wrap">{title}</h2>
   <p id="{id}-text">{text}</p>
   <div class="row">
     <!-- The first button gets the focus. -->
