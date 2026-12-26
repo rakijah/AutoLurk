@@ -30,6 +30,7 @@ function browser(local = { server: 'http://server:8080', client: 'c' }) {
       Date: { now: () => b.now },
       fetch: async (url, init) => {
         if (b.status === 0) throw new TypeError('failed');
+        assert.equal(init.credentials, 'omit');
         b.authorization = init.headers.Authorization;
         b.requests.push({ url, ...JSON.parse(init.body) });
         return { status: b.status, ok: b.status === 200, json: async () => ({ accounts: b.accounts }) };

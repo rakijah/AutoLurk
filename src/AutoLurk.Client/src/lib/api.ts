@@ -51,6 +51,8 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
     response = await fetch(`${server}/api/${path}`, {
       method,
       headers,
+      // The login cookie of the web interface isn't meant for the extension.
+      credentials: server ? 'omit' : 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

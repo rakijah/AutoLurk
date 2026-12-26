@@ -69,6 +69,8 @@ async function send(list) {
   try {
     const response = await fetch(`${server}/api/watching`, {
       method: 'PUT',
+      // The login cookie of the web interface isn't meant for the extension.
+      credentials: 'omit',
       headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
       body: JSON.stringify({ client: await clientId(), watching: list }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT),
