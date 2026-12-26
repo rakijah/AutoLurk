@@ -171,7 +171,19 @@ func TestSubBadgeState(t *testing.T) {
 
 func newTestServer(t *testing.T) (http.Handler, *Manager) {
 	t.Helper()
-	accounts, err := NewManager(t.TempDir(), slog.New(slog.DiscardHandler))
+	h, accounts, _ := newAuthTestServer(t)
+	return h, accounts
+}
+
+func newAuthTestServer(t *testing.T) (http.Handler, *Manager, *Auth) {
+	t.Helper()
+	dir := t.TempDir()
+	log := slog.New(slog.DiscardHandler)
+	auth, err := LoadAuth(dir, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := NewManager(dir, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +191,7 @@ func newTestServer(t *testing.T) (http.Handler, *Manager) {
 		"index.html":    {Data: []byte("<!doctype html>")},
 		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
-	return New(accounts, files, ParseHosts("localhost"), make(chan struct{})), accounts
+	return New(accounts, auth, files, ParseHosts("localhost"), make(chan struct{})), accounts, auth
 }
 
 func TestRoutes(t *testing.T) {

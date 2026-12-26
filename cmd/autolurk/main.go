@@ -64,13 +64,17 @@ func run(addr string, log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	auth, err := server.LoadAuth(dataDir, log)
+	if err != nil {
+		return err
+	}
 	accounts, err := server.NewManager(dataDir, log)
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           server.New(accounts, files, server.ParseHosts(os.Getenv("AUTOLURK_HOSTS")), ctx.Done()),
+		Handler:           server.New(accounts, auth, files, server.ParseHosts(os.Getenv("AUTOLURK_HOSTS")), ctx.Done()),
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}

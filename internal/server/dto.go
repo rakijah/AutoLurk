@@ -335,6 +335,24 @@ type errorDTO struct {
 	Message string `json:"message"`
 }
 
+type sessionDTO struct {
+	PasswordSet bool `json:"passwordSet"`
+	LoggedIn    bool `json:"loggedIn"`
+}
+
+type sessionTokenDTO struct {
+	Token string `json:"token"`
+}
+
+type passwordRequest struct {
+	Password string `json:"password"`
+}
+
+type passwordChangeRequest struct {
+	Current  string `json:"current"`
+	Password string `json:"password"`
+}
+
 type accountIDDTO struct {
 	ID string `json:"id"`
 }
