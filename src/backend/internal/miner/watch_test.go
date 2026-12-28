@@ -68,20 +68,20 @@ func TestPointsSlots(t *testing.T) {
 		want    []int64
 		reasons []WatchReason
 	}{
-		"streaks before points":     {drop, []listed{{2, false}, {3, true}, {4, true}}, nil, []int64{3, 4}, []WatchReason{ReasonStreak, ReasonStreak}},
-		"list order":                {drop, []listed{{2, false}, {3, false}, {4, false}}, nil, []int64{2, 3}, []WatchReason{ReasonPoints, ReasonPoints}},
-		"streak and points":         {drop, []listed{{2, false}, {3, true}}, nil, []int64{3, 2}, []WatchReason{ReasonStreak, ReasonPoints}},
-		"pending streak only once":  {"", []listed{{2, true}}, nil, []int64{2}, []WatchReason{ReasonStreak}},
-		"drop in the free slot":     {drop, []listed{{2, false}}, nil, []int64{2, 1}, []WatchReason{ReasonPoints, ReasonPoints}},
-		"drop alone":                {drop, nil, nil, []int64{1}, []WatchReason{ReasonPoints}},
-		"listed drop channel":       {drop, []listed{{2, false}, {1, true}, {3, false}}, nil, []int64{1, 2}, []WatchReason{ReasonStreak, ReasonPoints}},
-		"reward before points":      {reward, []listed{{2, false}, {3, false}}, nil, []int64{1, 2}, []WatchReason{ReasonPoints, ReasonPoints}},
-		"streaks before the reward": {reward, []listed{{2, true}, {3, true}}, nil, []int64{2, 3}, []WatchReason{ReasonStreak, ReasonStreak}},
-		"one outside stream":        {drop, []listed{{2, false}, {3, false}}, []int64{9}, []int64{2}, []WatchReason{ReasonPoints}},
-		"listed channel outside":    {drop, []listed{{2, true}, {3, false}}, []int64{2}, []int64{3}, []WatchReason{ReasonPoints}},
-		"drop channel outside":      {reward, []listed{{2, false}}, []int64{1}, []int64{2}, []WatchReason{ReasonPoints}},
-		"two outside streams":       {reward, []listed{{2, true}}, []int64{8, 9}, nil, nil},
-		"three outside streams":     {drop, []listed{{2, true}}, []int64{7, 8, 9}, nil, nil},
+		"streaks before points":    {drop, []listed{{2, false}, {3, true}, {4, true}}, nil, []int64{3, 4}, []WatchReason{ReasonStreak, ReasonStreak}},
+		"list order":               {drop, []listed{{2, false}, {3, false}, {4, false}}, nil, []int64{2, 3}, []WatchReason{ReasonPoints, ReasonPoints}},
+		"streak and points":        {drop, []listed{{2, false}, {3, true}}, nil, []int64{3, 2}, []WatchReason{ReasonStreak, ReasonPoints}},
+		"pending streak only once": {"", []listed{{2, true}}, nil, []int64{2}, []WatchReason{ReasonStreak}},
+		"drop in the free slot":    {drop, []listed{{2, false}}, nil, []int64{2, 1}, []WatchReason{ReasonPoints, ReasonPoints}},
+		"drop alone":               {drop, nil, nil, []int64{1}, []WatchReason{ReasonPoints}},
+		"listed drop channel":      {drop, []listed{{2, false}, {1, true}, {3, false}}, nil, []int64{1, 2}, []WatchReason{ReasonStreak, ReasonPoints}},
+		"points before the reward": {reward, []listed{{2, false}, {3, false}}, nil, []int64{2, 3}, []WatchReason{ReasonPoints, ReasonPoints}},
+		"reward in the free slot":  {reward, []listed{{2, true}}, nil, []int64{2, 1}, []WatchReason{ReasonStreak, ReasonPoints}},
+		"one outside stream":       {drop, []listed{{2, false}, {3, false}}, []int64{9}, []int64{2}, []WatchReason{ReasonPoints}},
+		"listed channel outside":   {drop, []listed{{2, true}, {3, false}}, []int64{2}, []int64{3}, []WatchReason{ReasonPoints}},
+		"drop channel outside":     {reward, []listed{{2, false}}, []int64{1}, []int64{2}, []WatchReason{ReasonPoints}},
+		"two outside streams":      {reward, []listed{{2, true}}, []int64{8, 9}, nil, nil},
+		"three outside streams":    {drop, []listed{{2, true}}, []int64{7, 8, 9}, nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newTestMiner(t)
@@ -283,7 +283,8 @@ func TestEndedSlotKeepsTheOthers(t *testing.T) {
 					defer m.mu.Unlock()
 					done <- m.watchLoop(ctx)
 				}()
-				time.Sleep(30 * time.Second)
+				// The next round would ask Twitch for a new stream address.
+				time.Sleep(watchInterval - time.Second)
 				m.View(func() {
 					if (m.dropWatching() == drop) != tt.drop {
 						t.Errorf("drop channel = %v", m.dropWatching())

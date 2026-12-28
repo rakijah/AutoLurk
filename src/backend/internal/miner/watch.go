@@ -175,17 +175,22 @@ func (m *Miner) switchChannel() {
 		m.next(ChannelsFetch)
 		return
 	}
-	if points := m.choosePoints(drop); drop != nil || len(points) > 0 {
-		reason := ReasonNone
-		if drop != nil {
-			reason = ReasonDrop
-		}
-		m.watch(drop, reason, points)
-		m.stateChange.reset()
-		return
+	reason := ReasonDrop
+	if drop == nil {
+		drop, reason = m.idleChannel(), ReasonBadge
 	}
-	if m.watchIdleBadge() {
+	if drop == nil {
+		reason = ReasonNone
+	}
+	if points := m.choosePoints(drop); drop != nil || len(points) > 0 {
+		m.watch(drop, reason, points)
+		if reason == ReasonBadge {
+			m.displayDrop(m.idle.badge.drop(), false)
+		}
 		m.stateChange.reset()
+		if drop == nil && m.idle.searchNow {
+			m.idle.wake.set()
+		}
 		return
 	}
 	if m.isWatching() {
@@ -216,7 +221,7 @@ func (m *Miner) chooseDrop(selected *model.Channel) *model.Channel {
 }
 
 // choosePoints fills the points slots: pending streaks first, then the listed channels. drop is the channel of the drop
-// slot, which gets a slot early if it earns a reward, and otherwise if one is left.
+// slot, which only gets a slot if one is left.
 func (m *Miner) choosePoints(drop *model.Channel) []Watched {
 	// Twitch counts points on two channels at once, including those watched outside AutoLurk.
 	slots := maxPointsSlots - m.outside.openCount()
@@ -227,34 +232,19 @@ func (m *Miner) choosePoints(drop *model.Channel) []Watched {
 			out = append(out, Watched{ch, reason})
 		}
 	}
-	addDrop := func() {
-		if p := m.points.get(drop.ID); p != nil && p.Channel.Online() {
-			add(p.Channel, ReasonPoints)
-		} else {
-			add(drop, ReasonPoints)
-		}
-	}
 	for _, p := range m.points.streakCandidates() {
 		add(p.Channel, ReasonStreak)
-	}
-	if drop != nil && m.earnsReward(drop) {
-		addDrop()
 	}
 	for _, p := range m.points.pointsCandidates() {
 		add(p.Channel, ReasonPoints)
 	}
 	if drop != nil {
-		addDrop()
+		if p := m.points.get(drop.ID); p != nil && p.Channel.Online() {
+			drop = p.Channel
+		}
+		add(drop, ReasonPoints)
 	}
 	return out
-}
-
-// earnsReward reports whether a sitewide reward or channel badge can be earned on the channel. The video alone is only
-// known to earn drops.
-func (m *Miner) earnsReward(ch *model.Channel) bool {
-	return slices.ContainsFunc(m.inventory, func(c *model.Campaign) bool {
-		return c.IsReward && m.isWanted(c.Game) && c.CanEarn(ch, false)
-	})
 }
 
 func (m *Miner) channelByID(ch *model.Channel) *model.Channel {

@@ -68,7 +68,7 @@ const (
 	ReasonDrop   WatchReason = "drop"
 	ReasonStreak WatchReason = "streak"
 	ReasonPoints WatchReason = "points"
-	ReasonBadge  WatchReason = "badge" // a channel badge while there is nothing else to watch
+	ReasonBadge  WatchReason = "badge" // a channel badge while there is no drop to mine
 )
 
 // Hooks are called with the miner lock held.
