@@ -89,6 +89,11 @@ AutoLurk notices a stream you watch yourself by its channel points, which takes 
 
 In addition, the extension's popup menu shows the watch slots of your accounts and can pause and resume mining.
 
+The extension's anonymous mode keeps streams you watch yourself from earning drops, channel points and watch streaks, or both, so they don't get in the way of the miner.
+
+> [!NOTE]
+> Disabling drops accesses the video stream as if you were logged out, meaning you are limited to 1080p at most and see ads even when you are subscribed.
+
 ### Installation
 
 The files are attached to the [latest release](https://github.com/rakijah/AutoLurk/releases/latest):
