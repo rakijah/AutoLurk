@@ -188,7 +188,9 @@ test('reports streams with one toggle, but not with both', async () => {
   await b.tick();
   assert.equal(b.icon, 'icons/16-anonymous.png');
   await b.playing(2, ['two'], { noDrops: true });
-  assert.deepEqual(b.last(), [{ account: 'me', channels: ['two'] }]);
+  assert.deepEqual(b.last(), [{ account: 'me', channels: ['two'], noDrops: true }]);
+  await b.playing(2, ['two'], { noPoints: true });
+  assert.deepEqual(b.last(), [{ account: 'me', channels: ['two'], noPoints: true }]);
   await b.close(2);
   assert.deepEqual(b.last(), []);
   assert.equal(b.icon, 'icons/16-anonymous.png');

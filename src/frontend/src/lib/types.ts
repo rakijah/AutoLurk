@@ -57,6 +57,8 @@ export interface OutsideWatch {
   login: string;
   name: string;
   kind: 'drop' | 'points';
+  /** Only watched for its drops. Missing on older servers. */
+  noPoints?: boolean;
   avatarUrl: string | null;
   channel: Channel | null;
   inPointsList: boolean;

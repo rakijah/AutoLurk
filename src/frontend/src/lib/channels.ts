@@ -19,12 +19,16 @@ export interface PointsSlot {
   outside: OutsideWatch[];
 }
 
-/** Sorts the watched channels into the drop slot and the two points slots. Outside streams take the last points slots. */
+/**
+ * Sorts the watched channels into the drop slot and the two points slots. Outside streams take the last points slots, or
+ * the drop slot if they earn no points.
+ */
 export function watchSlots({ watching, outside }: { watching: Channel[]; outside: OutsideWatch[] }) {
   const channels = watching.filter((c) => !hasProgress(c));
-  const open = outside.filter((w) => w.kind === 'points');
+  const open = outside.filter((w) => w.kind === 'points' && !w.noPoints);
   return {
     drop: watching.find(hasProgress),
+    dropOutside: outside.filter((w) => w.kind === 'points' && w.noPoints),
     /** The channel that gets the drop progress instead. */
     countedOn: outside.find((w) => w.kind === 'drop'),
     points: [

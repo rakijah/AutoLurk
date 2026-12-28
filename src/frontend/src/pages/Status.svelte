@@ -227,6 +227,14 @@
   {/if}
 {/snippet}
 
+{#snippet externally(watch: OutsideWatch, hint: string)}
+  {@render slotChannel(watch.channel, watch.login, watch.name, watch.avatarUrl, watch.inPointsList ? undefined : watch)}
+  <div class="with-help">
+    <p class="warn">Watched externally</p>
+    <HelpTip id="outside-{watch.login}-hint" label="Watched externally">{hint}</HelpTip>
+  </div>
+{/snippet}
+
 {#snippet badges(channel: Channel | null)}
   {#if channel && (channel.points !== null || channel.streak !== null)}
     <div class="pills"><PointsBadges {channel} /></div>
@@ -234,8 +242,11 @@
 {/snippet}
 
 <div class="grid">
-  <section class="panel slot wide">
+  <section class={['panel slot wide', { outside: slots.dropOutside.length > 0 }]}>
     <h2>Drops</h2>
+    {#each slots.dropOutside as watch (watch.login)}
+      {@render externally(watch, 'Earning drops elsewhere. AutoLurk mines no drop while it is open.')}
+    {/each}
     {#if dropChannel}
       {@render slotChannel(dropChannel, dropChannel.login, dropChannel.name, dropChannel.avatarUrl)}
       {#if slots.countedOn}
@@ -255,6 +266,8 @@
       <!-- Otherwise shown in the points slot. -->
       {#if !slots.points.some(({ channel }) => channel?.id === dropChannel.id)}{@render badges(dropChannel)}{/if}
       {@render dropDetails(dropChannel)}
+    {:else if slots.dropOutside.length > 0}
+      <!-- Shown above. -->
     {:else if status.login.loggedIn && !status.paused && listEmpty}
       <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
     {:else if status.login.loggedIn && !status.paused && priorityOnly}
@@ -317,13 +330,10 @@
     <section class={['panel slot', { outside: outside.length > 0 }]}>
       <h2>Points slot {index + 1}</h2>
       {#each outside as watch (watch.login)}
-        {@render slotChannel(watch.channel, watch.login, watch.name, watch.avatarUrl, watch.inPointsList ? undefined : watch)}
-        <div class="with-help">
-          <p class="warn">Watched externally</p>
-          <HelpTip id="outside-{watch.login}-hint" label="Watched externally">
-            Earning channel points elsewhere. AutoLurk watches one points channel less while it is open.
-          </HelpTip>
-        </div>
+        {@render externally(
+          watch,
+          'Earning channel points elsewhere. AutoLurk watches one points channel less while it is open.',
+        )}
         {@render badges(watch.channel)}
       {/each}
       {#if channel}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { reasonText, watchSlots } from '../lib/channels';
   import { dayText, formatPercent } from '../lib/format';
-  import type { Account } from '../lib/types';
+  import type { Account, OutsideWatch } from '../lib/types';
   import Avatar from './Avatar.svelte';
 
   let { account }: { account: Account } = $props();
@@ -17,6 +17,13 @@
   <a href="https://www.twitch.tv/{login}" target="_blank" rel="noreferrer" class="wrap">{name}</a>
 {/snippet}
 
+{#snippet externally(watch: OutsideWatch)}
+  <div class="row">
+    {@render slotChannel(watch.login, watch.name, watch.avatarUrl)}
+    <span class="small warn">Watched externally</span>
+  </div>
+{/snippet}
+
 {#if inactive}
   <p class={['small', account.state === 'error' && !account.paused ? 'bad' : 'warn']}>
     {account.paused ? 'Paused' : account.status}
@@ -26,6 +33,7 @@
     <li>
       <span class="label small muted">Drops</span>
       <div class="content">
+        {#each slots.dropOutside as watch (watch.login)}{@render externally(watch)}{/each}
         {#if slots.drop}
           <div class="row">
             {@render slotChannel(slots.drop.login, slots.drop.name, slots.drop.avatarUrl)}
@@ -50,7 +58,7 @@
               <progress value={progress.dropProgress} aria-labelledby="{id}-drop"></progress>
             </div>
           {/if}
-        {:else}
+        {:else if slots.dropOutside.length === 0}
           <p class="empty small muted">No drop is being mined</p>
         {/if}
       </div>
@@ -59,12 +67,7 @@
       <li>
         <span class="label small muted">Points {index + 1}</span>
         <div class="content">
-          {#each outside as watch (watch.login)}
-            <div class="row">
-              {@render slotChannel(watch.login, watch.name, watch.avatarUrl)}
-              <span class="small warn">Watched externally</span>
-            </div>
-          {/each}
+          {#each outside as watch (watch.login)}{@render externally(watch)}{/each}
           {#if channel}
             <div class="row">
               {@render slotChannel(channel.login, channel.name, channel.avatarUrl)}

@@ -363,6 +363,7 @@ func TestReportWatching(t *testing.T) {
 		want   string
 	}{
 		"matched":           {`{"client":"c","watching":[` + entry("someuser", 1) + `]}`, http.StatusOK, `{"accounts":["someuser"]}`},
+		"toggles":           {`{"client":"c","watching":[{"account":"someuser","channels":["a"],"noDrops":true},{"account":"someuser","channels":["a"],"noPoints":true}]}`, http.StatusOK, `{"accounts":["someuser"]}`},
 		"unknown account":   {`{"client":"c","watching":[` + entry("other", 1) + `]}`, http.StatusOK, `{"accounts":[]}`},
 		"no client":         {`{"watching":[]}`, http.StatusBadRequest, ""},
 		"long client":       {`{"client":"` + strings.Repeat("c", 65) + `"}`, http.StatusBadRequest, ""},

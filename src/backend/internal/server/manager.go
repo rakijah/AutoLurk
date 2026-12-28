@@ -248,16 +248,16 @@ func (m *Manager) List() []accountDTO {
 
 // ReportWatching passes the channels a browser plays to their accounts, by lower-case username.
 // It returns the usernames in watching that have an account.
-func (m *Manager) ReportWatching(ctx context.Context, browser string, watching map[string][]string) []string {
+func (m *Manager) ReportWatching(ctx context.Context, browser string, watching map[string][]miner.ReportedStream) []string {
 	matched := []string{}
 	var wg sync.WaitGroup
 	for _, a := range m.list() {
 		username := strings.ToLower(a.name())
-		channels, ok := watching[username]
+		streams, ok := watching[username]
 		if ok {
 			matched = append(matched, username)
 		}
-		wg.Go(func() { a.miner.ReportWatching(ctx, browser, channels) })
+		wg.Go(func() { a.miner.ReportWatching(ctx, browser, streams) })
 	}
 	wg.Wait()
 	return matched

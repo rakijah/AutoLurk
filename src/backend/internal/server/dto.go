@@ -46,6 +46,7 @@ type outsideWatchDTO struct {
 	Login        string            `json:"login"`
 	Name         string            `json:"name"`
 	Kind         miner.OutsideKind `json:"kind"`
+	NoPoints     bool              `json:"noPoints"`
 	AvatarURL    *string           `json:"avatarUrl"`
 	Channel      *channelDTO       `json:"channel"`
 	InPointsList bool              `json:"inPointsList"`
@@ -317,6 +318,8 @@ type watchingRequest struct {
 	Watching []struct {
 		Account  string   `json:"account"`
 		Channels []string `json:"channels"`
+		NoDrops  bool     `json:"noDrops"`
+		NoPoints bool     `json:"noPoints"`
 	} `json:"watching"`
 }
 

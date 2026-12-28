@@ -251,7 +251,7 @@ func (a *Account) alertConditions() []alerts.Condition {
 	if m.DropPausedOutside() {
 		var names []string
 		for _, o := range m.OutsideWatching() {
-			if o.Kind == miner.OutsidePoints {
+			if o.Kind == miner.OutsidePoints && !o.NoDrops {
 				names = append(names, o.Name)
 			}
 		}
@@ -493,7 +493,7 @@ func (a *Account) outsideWatch(o miner.OutsideWatch) outsideWatchDTO {
 		ch = p.Channel
 	}
 	dto := outsideWatchDTO{
-		ChannelID: o.ChannelID, Login: o.Login, Name: o.Name, Kind: o.Kind, AvatarURL: avatarOf(o.Login, m),
+		ChannelID: o.ChannelID, Login: o.Login, Name: o.Name, Kind: o.Kind, NoPoints: o.NoPoints, AvatarURL: avatarOf(o.Login, m),
 		InPointsList: slices.ContainsFunc(m.Settings.PointsChannels, func(c settings.PointsChannelOptions) bool {
 			return c.ID == o.ChannelID
 		}),

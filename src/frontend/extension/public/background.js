@@ -47,15 +47,21 @@ function applyTab(state, id, report) {
 }
 
 function watching(tabs) {
-  const accounts = new Map();
+  const entries = new Map();
   for (const { login, channels, noDrops, noPoints } of Object.values(tabs)) {
     // Doesn't count for the account at all.
     if (noDrops && noPoints) continue;
-    accounts.set(login, new Set([...(accounts.get(login) ?? []), ...channels]));
+    const key = JSON.stringify([login, noDrops, noPoints]);
+    const entry = entries.get(key) ?? {
+      account: login,
+      channels: [],
+      ...(noDrops && { noDrops }),
+      ...(noPoints && { noPoints }),
+    };
+    entry.channels = [...new Set([...entry.channels, ...channels])].slice(0, MAX_CHANNELS);
+    entries.set(key, entry);
   }
-  return [...accounts]
-    .slice(0, MAX_ACCOUNTS)
-    .map(([account, channels]) => ({ account, channels: [...channels].slice(0, MAX_CHANNELS) }));
+  return [...entries.values()].slice(0, MAX_ACCOUNTS);
 }
 
 const isAnonymous = (tabs) => Object.values(tabs).some((t) => t.noDrops || t.noPoints);

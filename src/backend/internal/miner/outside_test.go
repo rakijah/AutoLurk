@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -41,7 +42,7 @@ func wantOutside(t *testing.T, m *Miner, when string, ids ...int64) {
 	synctest.Wait()
 	m.View(func() {
 		current := m.outside.current()
-		ok := len(current) == len(ids) && m.outside.openCount() == len(ids)
+		ok := len(current) == len(ids) && len(m.outside.order) == len(ids)
 		for _, id := range ids {
 			ok = ok && m.outside.isWatched(id)
 		}
@@ -176,4 +177,160 @@ func TestIdleBadgeStopsForReport(t *testing.T) {
 			t.Errorf("badge = %v", m.idle.badge)
 		}
 	})
+}
+
+func (m *Miner) testReportUse(browser string, id int64, use StreamUse) {
+	m.Do(func() {
+		w := reported(id)
+		w.StreamUse = use
+		m.applyReport(browser, []OutsideWatch{w})
+	})
+}
+
+func wantUse(t *testing.T, m *Miner, when string, id int64, want StreamUse) {
+	t.Helper()
+	synctest.Wait()
+	m.View(func() {
+		if got := m.outside.watch(id).StreamUse; got != want || !m.outside.isWatched(id) {
+			t.Errorf("%s: use = %+v, want %+v", when, got, want)
+		}
+	})
+}
+
+func TestReportedUseSlots(t *testing.T) {
+	for name, tt := range map[string]struct {
+		use        StreamUse
+		outside    int64
+		drop       bool
+		points     []int64
+		idleBadges bool
+	}{
+		"counts for all":           {StreamUse{}, 9, true, []int64{2}, false},
+		"no drops":                 {StreamUse{NoDrops: true}, 9, true, []int64{2}, true},
+		"no points":                {StreamUse{NoPoints: true}, 9, false, []int64{2, 3}, false},
+		"no points on listed":      {StreamUse{NoPoints: true}, 2, false, []int64{2, 3}, false},
+		"no drops on listed":       {StreamUse{NoDrops: true}, 2, true, []int64{3}, true},
+		"no drops on drop channel": {StreamUse{NoDrops: true}, 1, true, []int64{2}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMiner(t)
+			m.Settings.IdleBadges.Enabled = true
+			m.Do(func() {
+				addDropChannel(t, m, 1, 5, false)
+				addPointsChannel(m, 2, false)
+				addPointsChannel(m, 3, false)
+				m.switchChannel()
+				m.requested, m.state = 0, Idle
+			})
+			m.testReportUse("a", tt.outside, tt.use)
+			m.Do(func() {
+				if m.requested != ChannelSwitch && m.state != ChannelSwitch {
+					t.Error("no switch requested")
+				}
+				m.switchChannel()
+				if got := m.dropWatching() != nil; got != tt.drop {
+					t.Errorf("drop mined = %v, want %v", got, tt.drop)
+				}
+				var ids []int64
+				for _, w := range m.pointsSlots {
+					ids = append(ids, w.Channel.ID)
+				}
+				if !slices.Equal(ids, tt.points) {
+					t.Errorf("points slots = %v, want %v", ids, tt.points)
+				}
+				if got := m.idleAllowed(); got != tt.idleBadges {
+					t.Errorf("idle badges allowed = %v, want %v", got, tt.idleBadges)
+				}
+			})
+		})
+	}
+}
+
+func TestDropContinuesAfterDropsOnlyStream(t *testing.T) {
+	reportTest(t, func(m *Miner) {
+		var drop *model.Channel
+		m.Do(func() {
+			drop = addDropChannel(t, m, 1, 5, false)
+			m.channelsFetchedAt = time.Now()
+		})
+		m.testReportUse("a", 9, StreamUse{NoPoints: true})
+		m.Do(func() {
+			m.switchChannel()
+			if m.dropChannel != nil {
+				t.Errorf("drop channel = %v", m.dropChannel)
+			}
+			m.requested, m.state = 0, Idle
+		})
+		m.testReport("a")
+		time.Sleep(reportedEndDelay)
+		synctest.Wait()
+		m.Do(func() {
+			if m.requested != ChannelSwitch && m.state != ChannelSwitch {
+				t.Error("no switch requested")
+			}
+			m.switchChannel()
+			if m.dropWatching() != drop {
+				t.Errorf("drop channel = %v, want %v", m.dropWatching(), drop)
+			}
+			m.stopWatching()
+		})
+	})
+}
+
+func TestReportedUseOfTwoBrowsers(t *testing.T) {
+	reportTest(t, func(m *Miner) {
+		m.testReportUse("a", 1, StreamUse{NoDrops: true})
+		m.testReportUse("b", 1, StreamUse{NoPoints: true})
+		wantUse(t, m, "each counts for one", 1, StreamUse{})
+		m.testReport("a")
+		wantUse(t, m, "one closed", 1, StreamUse{NoPoints: true})
+		m.testReportUse("b", 1, StreamUse{NoDrops: true})
+		wantUse(t, m, "changed", 1, StreamUse{NoDrops: true})
+		m.testReport("b")
+		wantUse(t, m, "just closed", 1, StreamUse{NoDrops: true})
+	})
+}
+
+func TestPointsOfStreamWithoutPoints(t *testing.T) {
+	reportTest(t, func(m *Miner) {
+		use := StreamUse{NoPoints: true}
+		m.testReport("a", 1)
+		m.Do(func() { m.outside.addPoints(reported(1)) })
+		m.testReportUse("a", 1, use)
+		wantUse(t, m, "after the change", 1, use)
+		m.Do(func() { m.outside.addPoints(reported(1)) })
+		wantUse(t, m, "late points", 1, use)
+		time.Sleep(latePoints / 2)
+		m.testReportUse("a", 1, use)
+		time.Sleep(latePoints / 2)
+		m.testReportUse("a", 1, use)
+		m.Do(func() {
+			if !m.outside.addPoints(reported(1)) {
+				t.Error("points from another device not noticed")
+			}
+		})
+		wantUse(t, m, "another device", 1, StreamUse{})
+	})
+}
+
+func TestStalledDropNextToStreams(t *testing.T) {
+	for name, tt := range map[string]struct {
+		use    StreamUse
+		paused bool
+	}{
+		"counts for all": {StreamUse{}, true},
+		"no drops":       {StreamUse{NoDrops: true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reportTest(t, func(m *Miner) {
+				m.testReportUse("a", 9, tt.use)
+				m.Do(func() {
+					m.pausedOutside = true
+					if m.DropPausedOutside() != tt.paused {
+						t.Errorf("paused = %v, want %v", !tt.paused, tt.paused)
+					}
+				})
+			})
+		})
+	}
 }

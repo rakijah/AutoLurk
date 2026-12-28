@@ -418,7 +418,7 @@ func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
 		})
 		time.Sleep(outsidePointsTimeout / 2)
 		m.View(func() {
-			if m.outside.openCount() > 0 {
+			if len(m.outside.order) > 0 {
 				t.Errorf("still watched outside: %v", m.outside.current())
 			}
 		})

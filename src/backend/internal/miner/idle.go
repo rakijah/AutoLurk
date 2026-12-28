@@ -229,16 +229,18 @@ func (m *Miner) printIdleResult(message string) {
 
 // idleAllowed is true while an idle badge may be watched if there is no drop to mine.
 func (m *Miner) idleAllowed() bool {
-	return m.Settings.IdleBadges.Enabled && !m.Settings.Paused && len(m.outside.current()) == 0
+	return m.Settings.IdleBadges.Enabled && !m.Settings.Paused && !m.dropTakenOutside()
 }
 
-// checkIdle looks for a badge once there is no drop to mine and no outside stream was open for a while.
+func (m *Miner) dropTakenOutside() bool { return m.outside.drop != nil || m.outside.takesDrop() }
+
+// checkIdle looks for a badge once there is no drop to mine and no outside stream took the drop slot for a while.
 // switchChannel decides whether to watch it.
 func (m *Miner) checkIdle(ctx context.Context) error {
 	free := func() bool {
 		return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.dropChannel == nil || m.dropReason == ReasonBadge)
 	}
-	if m.Settings.Paused || m.lastUpdated.IsZero() || len(m.outside.current()) > 0 {
+	if m.Settings.Paused || m.lastUpdated.IsZero() || m.dropTakenOutside() {
 		m.idle.noOutsideSince = time.Time{}
 		return nil
 	}

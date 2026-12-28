@@ -680,7 +680,7 @@ func (cp *channelPoints) process(ctx context.Context, message jsontext.Value, wa
 				return err
 			}
 		}
-		earnedHere := watchedChannel != nil || bonus || (reason == StreakReason && p != nil && !m.outside.isWatched(channelID))
+		earnedHere := watchedChannel != nil || bonus || (reason == StreakReason && p != nil && !m.outside.takesPoints(channelID))
 		ch := watchedChannel
 		if ch == nil && p != nil {
 			ch = p.Channel

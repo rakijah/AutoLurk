@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rakijah/autolurk/internal/alerts"
+	"github.com/rakijah/autolurk/internal/miner"
 	"github.com/rakijah/autolurk/internal/settings"
 )
 
@@ -272,25 +273,29 @@ func (s *Server) reportWatching(w http.ResponseWriter, r *http.Request) {
 		writeError(w, "The request is invalid")
 		return
 	}
-	watching := map[string][]string{}
+	watching := map[string][]miner.ReportedStream{}
 	for _, entry := range req.Watching {
 		account := strings.ToLower(entry.Account)
 		if !loginRegex.MatchString(account) || len(entry.Channels) > maxReportedChannels {
 			writeError(w, "The request is invalid")
 			return
 		}
-		channels := watching[account]
+		streams := watching[account]
+		use := miner.StreamUse{NoDrops: entry.NoDrops, NoPoints: entry.NoPoints}
 		for _, c := range entry.Channels {
 			c = strings.ToLower(c)
 			if !loginRegex.MatchString(c) {
 				writeError(w, "The request is invalid")
 				return
 			}
-			if !slices.Contains(channels, c) {
-				channels = append(channels, c)
+			if i := slices.IndexFunc(streams, func(s miner.ReportedStream) bool { return s.Login == c }); i >= 0 {
+				streams[i].NoDrops = streams[i].NoDrops && use.NoDrops
+				streams[i].NoPoints = streams[i].NoPoints && use.NoPoints
+			} else {
+				streams = append(streams, miner.ReportedStream{Login: c, StreamUse: use})
 			}
 		}
-		watching[account] = channels
+		watching[account] = streams
 	}
 	writeJSON(w, http.StatusOK, watchingDTO{Accounts: s.accounts.ReportWatching(r.Context(), req.Client, watching)})
 }

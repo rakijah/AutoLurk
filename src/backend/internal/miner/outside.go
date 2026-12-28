@@ -24,6 +24,19 @@ type OutsideWatch struct {
 	Login     string
 	Name      string
 	Kind      OutsideKind
+	StreamUse
+}
+
+// StreamUse has what a stream doesn't count for, chosen in the browser extension.
+type StreamUse struct {
+	NoDrops  bool
+	NoPoints bool
+}
+
+// ReportedStream is a stream a browser plays.
+type ReportedStream struct {
+	Login string
+	StreamUse
 }
 
 const (
@@ -51,7 +64,7 @@ type reportedChannel struct {
 }
 
 type browserReport struct {
-	channels []int64
+	channels map[int64]StreamUse
 	at       time.Time
 }
 
@@ -88,14 +101,45 @@ func (o *outsideWatching) current() []OutsideWatch {
 }
 
 func (o *outsideWatching) watch(channelID int64) OutsideWatch {
-	if r, ok := o.reported[channelID]; ok {
-		return r.watch
+	r, ok := o.reported[channelID]
+	if !ok {
+		return o.points[channelID].watch
 	}
-	return o.points[channelID].watch
+	w := r.watch
+	if _, earning := o.points[channelID]; earning && w.NoPoints {
+		// Another device watches it too.
+		w.StreamUse = StreamUse{}
+	}
+	return w
 }
 
-// openCount is the number of channels watched outside.
-func (o *outsideWatching) openCount() int { return len(o.order) }
+// pointsCount is the number of points slots taken outside.
+func (o *outsideWatching) pointsCount() int {
+	n := 0
+	for _, id := range o.order {
+		if o.takesPoints(id) {
+			n++
+		}
+	}
+	return n
+}
+
+func (o *outsideWatching) takesPoints(channelID int64) bool {
+	return o.isWatched(channelID) && !o.watch(channelID).NoPoints
+}
+
+// takesDrop is true while a stream outside can stall the drops of AutoLurk.
+func (o *outsideWatching) takesDrop() bool {
+	return slices.ContainsFunc(o.order, func(id int64) bool { return !o.watch(id).NoDrops })
+}
+
+// reservesDrop is true while a stream is only watched for its drops, which mining another one could stall.
+func (o *outsideWatching) reservesDrop() bool {
+	return slices.ContainsFunc(o.order, func(id int64) bool {
+		w := o.watch(id)
+		return w.NoPoints && !w.NoDrops
+	})
+}
 
 func (o *outsideWatching) isWatched(channelID int64) bool { return slices.Contains(o.order, channelID) }
 
@@ -115,22 +159,52 @@ func (o *outsideWatching) minerWatchedRecently(channelID int64) bool {
 	return ok && time.Since(at) < recentWatch
 }
 
-// addPoints returns true if the channel wasn't known to be watched outside yet.
+// addPoints returns true if the channel wasn't known to earn points outside yet.
 func (o *outsideWatching) addPoints(w OutsideWatch) bool {
 	if at, ok := o.leftAt[w.ChannelID]; ok && time.Since(at) < latePoints {
 		return false
 	}
+	known := o.takesPoints(w.ChannelID)
 	o.points[w.ChannelID] = outsidePoints{watch: w, seen: time.Now()}
-	return o.add(w.ChannelID)
+	o.add(w.ChannelID)
+	return !known
 }
 
 func (o *outsideWatching) inBrowser(channelID int64) bool {
 	for _, b := range o.browsers {
-		if slices.Contains(b.channels, channelID) {
+		if _, ok := b.channels[channelID]; ok {
 			return true
 		}
 	}
 	return false
+}
+
+// updateUse sets what the reported channels count for. A channel in several browsers counts for what any of them does.
+func (o *outsideWatching) updateUse() {
+	for id, r := range o.reported {
+		use := StreamUse{NoDrops: true, NoPoints: true}
+		for _, b := range o.browsers {
+			if u, ok := b.channels[id]; ok {
+				use.NoDrops = use.NoDrops && u.NoDrops
+				use.NoPoints = use.NoPoints && u.NoPoints
+			}
+		}
+		if !o.inBrowser(id) || use == r.watch.StreamUse {
+			continue
+		}
+		if use.NoPoints && !r.watch.NoPoints {
+			// The points so far came from this stream.
+			o.ignorePoints(id)
+		}
+		r.watch.StreamUse = use
+		o.reported[id] = r
+	}
+}
+
+// ignorePoints forgets the points of a channel, including those that arrive late.
+func (o *outsideWatching) ignorePoints(channelID int64) {
+	delete(o.points, channelID)
+	o.leftAt[channelID] = time.Now()
 }
 
 // report sets the channels a browser plays. It returns the new ones and whether any ended.
@@ -138,18 +212,22 @@ func (o *outsideWatching) report(browser string, watches []OutsideWatch) (added 
 	previous := o.browsers[browser].channels
 	delete(o.browsers, browser)
 	if len(watches) > 0 {
-		b := browserReport{at: time.Now()}
+		b := browserReport{channels: map[int64]StreamUse{}, at: time.Now()}
 		for _, w := range watches {
-			b.channels = append(b.channels, w.ChannelID)
+			b.channels[w.ChannelID] = w.StreamUse
+			w.StreamUse = o.reported[w.ChannelID].watch.StreamUse
 			o.reported[w.ChannelID] = reportedChannel{watch: w}
-			delete(o.leftAt, w.ChannelID)
+			if !b.channels[w.ChannelID].NoPoints {
+				delete(o.leftAt, w.ChannelID)
+			}
 			if o.add(w.ChannelID) {
 				added = append(added, w)
 			}
 		}
 		o.browsers[browser] = b
 	}
-	for _, id := range previous {
+	o.updateUse()
+	for id := range previous {
 		if r, ok := o.reported[id]; ok && !o.inBrowser(id) {
 			r.endedAt = time.Now()
 			o.reported[id] = r
@@ -189,6 +267,7 @@ func (o *outsideWatching) setDrop(w *OutsideWatch) bool {
 func (o *outsideWatching) expire() []OutsideWatch {
 	maps.DeleteFunc(o.leftAt, func(_ int64, at time.Time) bool { return time.Since(at) >= latePoints })
 	maps.DeleteFunc(o.browsers, func(_ string, b browserReport) bool { return time.Since(b.at) >= browserTimeout })
+	o.updateUse()
 	var expired []OutsideWatch
 	o.order = slices.DeleteFunc(o.order, func(id int64) bool {
 		w := o.watch(id)
@@ -197,8 +276,7 @@ func (o *outsideWatching) expire() []OutsideWatch {
 			case !r.endedAt.IsZero():
 				if time.Since(r.endedAt) >= reportedEndDelay {
 					delete(o.reported, id)
-					delete(o.points, id)
-					o.leftAt[id] = time.Now()
+					o.ignorePoints(id)
 				}
 			case !o.inBrowser(id):
 				// The browser went silent, so only the points can tell.
@@ -224,7 +302,7 @@ func (m *Miner) OutsideWatching() []OutsideWatch { return m.outside.current() }
 
 // DropPausedOutside is true while drops stall because a stream open outside AutoLurk takes the
 // account's only drop slot. Call it within View.
-func (m *Miner) DropPausedOutside() bool { return m.pausedOutside && m.outside.openCount() > 0 }
+func (m *Miner) DropPausedOutside() bool { return m.pausedOutside && m.outside.takesDrop() }
 
 type liveUsersData struct {
 	Users []*struct {
@@ -236,18 +314,21 @@ type liveUsersData struct {
 }
 
 // ReportWatching sets the channels a browser of the account plays. Call it without the lock.
-func (m *Miner) ReportWatching(ctx context.Context, browser string, logins []string) {
+func (m *Miner) ReportWatching(ctx context.Context, browser string, streams []ReportedStream) {
 	// Reports are applied in the order they arrive, although some need a lookup.
 	m.reporting.Lock()
 	defer m.reporting.Unlock()
 	var watches []OutsideWatch
 	var unknown []string
+	uses := map[string]StreamUse{}
 	m.View(func() {
-		for _, login := range logins {
-			if w, ok := m.outside.reportedLogin(login); ok {
+		for _, s := range streams {
+			uses[s.Login] = s.StreamUse
+			if w, ok := m.outside.reportedLogin(s.Login); ok {
+				w.StreamUse = s.StreamUse
 				watches = append(watches, w)
 			} else {
-				unknown = append(unknown, login)
+				unknown = append(unknown, s.Login)
 			}
 		}
 	})
@@ -258,18 +339,21 @@ func (m *Miner) ReportWatching(ctx context.Context, browser string, logins []str
 		}
 		for _, u := range users {
 			m.setAvatar(u.Login, u.ProfileImageURL)
-			watches = append(watches, OutsideWatch{ChannelID: int64(u.ID), Login: u.Login, Name: u.DisplayName, Kind: OutsidePoints})
+			watches = append(watches, OutsideWatch{
+				ChannelID: int64(u.ID), Login: u.Login, Name: u.DisplayName, Kind: OutsidePoints, StreamUse: uses[u.Login],
+			})
 		}
 		m.applyReport(browser, watches)
 	})
 }
 
 func (m *Miner) applyReport(browser string, watches []OutsideWatch) {
+	before := m.outside.current()
 	added, ended := m.outside.report(browser, watches)
 	for _, w := range added {
 		m.printf("%s is being watched outside AutoLurk", w.Name)
 	}
-	if len(added) > 0 {
+	if !slices.Equal(m.outside.current(), before) {
 		m.requestSwitch()
 	}
 	if ended && m.ctx != nil {

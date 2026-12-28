@@ -193,7 +193,9 @@ func (m *Miner) switchChannel() {
 		}
 		return
 	}
-	if m.isWatching() {
+	if m.outside.reservesDrop() {
+		m.idleReason = "A stream outside AutoLurk is earning drops"
+	} else if m.isWatching() {
 		m.Print("No available channels to watch. Waiting for an ONLINE channel...")
 	}
 	if m.idleReason == "" {
@@ -224,10 +226,10 @@ func (m *Miner) chooseDrop(selected *model.Channel) *model.Channel {
 // slot, which only gets a slot if one is left.
 func (m *Miner) choosePoints(drop *model.Channel) []Watched {
 	// Twitch counts points on two channels at once, including those watched outside AutoLurk.
-	slots := maxPointsSlots - m.outside.openCount()
+	slots := maxPointsSlots - m.outside.pointsCount()
 	var out []Watched
 	add := func(ch *model.Channel, reason WatchReason) {
-		if len(out) < slots && !m.outside.isWatched(ch.ID) &&
+		if len(out) < slots && !m.outside.takesPoints(ch.ID) &&
 			!slices.ContainsFunc(out, func(w Watched) bool { return w.Channel.Is(ch) }) {
 			out = append(out, Watched{ch, reason})
 		}
@@ -273,7 +275,7 @@ func (m *Miner) priority(ch *model.Channel) int {
 }
 
 func (m *Miner) canWatch(ch *model.Channel) bool {
-	if m.Settings.Paused || !ch.Online() {
+	if m.Settings.Paused || !ch.Online() || m.outside.reservesDrop() {
 		return false
 	}
 	if until, ok := m.stalled[ch.ID]; ok && until.After(time.Now()) {
@@ -526,7 +528,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			}
 		}
 		stalled := drop != nil && m.dropWatching() == drop && m.isStalled(drop)
-		if stalled && m.outside.openCount() > 0 {
+		if stalled && m.outside.takesDrop() {
 			if !m.pausedOutside {
 				m.printf("No drop progress on %s while a stream is open outside AutoLurk. Close it to continue.", drop.Name())
 			}
@@ -671,18 +673,18 @@ func (m *Miner) checkDropChannel(ctx context.Context, watching *model.Channel, c
 	return nil
 }
 
-// expireOutside forgets the channels no longer watched outside and reports whether there were any.
+// expireOutside forgets the channels no longer watched outside and reports whether anything changed.
 func (m *Miner) expireOutside() bool {
-	expired := m.outside.expire()
-	for _, w := range expired {
+	before := m.outside.current()
+	for _, w := range m.outside.expire() {
 		m.printf("%s is no longer watched outside AutoLurk", w.Name)
 	}
-	if m.pausedOutside && m.outside.openCount() == 0 {
+	if m.pausedOutside && !m.outside.takesDrop() {
 		// The channel gets a new chance to make progress.
 		m.pausedOutside = false
 		m.progressAt = time.Now()
 	}
-	return len(expired) > 0
+	return !slices.Equal(m.outside.current(), before)
 }
 
 func (m *Miner) setOutsideDrop(w *OutsideWatch) bool {
