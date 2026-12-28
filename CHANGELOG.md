@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Changed
+
+- AutoLurk mines a drop and watches two channels for watch streaks or channel points at the same time. A watch streak no longer interrupts a drop
+- Channels watched for streaks and points need far fewer requests. They no longer make progress on drops, such as those of categories that aren't on the whitelist
+- Two channels watched outside AutoLurk now take both points slots, because Twitch counts points on only two channels at once
+- The status page, the accounts page and the popup of the browser extension show the drop and the two points slots separately. An older extension shows only the first two channels until it is updated
+
 ## [2.3.0] - 2026-12-26
 
 ### Added
