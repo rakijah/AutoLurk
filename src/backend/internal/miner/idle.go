@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	maxRecommendedCategories = 10
-	idleCheckInterval        = 30 * time.Second
+	// How many lists of streams are looked up at once.
+	idleStreamLists   = 20
+	idleCheckInterval = 30 * time.Second
 	// A channel opened outside AutoLurk is only noticed by its watch points, which arrive about every 5 minutes.
 	idleDelay = 6 * time.Minute
 	// How long to wait after a search without a result.
@@ -90,8 +91,9 @@ type idleState struct {
 type idleSource interface {
 	users(ctx context.Context, ids []int64) ([]model.UserData, error)
 	recommendedCategories(ctx context.Context) ([]string, error)
-	// streams returns the live channels of the category that match the settings, best first.
-	streams(ctx context.Context, category string) ([]model.UserData, error)
+	// streams returns the live channels of the categories that match the settings, in the order of the categories and
+	// best first in each.
+	streams(ctx context.Context, categories []string) ([]model.UserData, error)
 	badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error)
 	progress(ctx context.Context, channelID int64) (channelProgressResponse, error)
 	playback(ctx context.Context, login string) (playbackToken, error)
@@ -108,13 +110,33 @@ func (t twitchIdle) users(ctx context.Context, ids []int64) ([]model.UserData, e
 }
 
 func (t twitchIdle) recommendedCategories(ctx context.Context) ([]string, error) {
-	data, err := t.m.gql1(ctx, twitch.SideNav)
+	data, err := t.m.gql1(ctx, twitch.RecommendedCategories)
 	if err != nil {
 		return nil, err
 	}
-	nav, _ := twitch.Decode[sideNavData](data)
-	names := nav.categories()
-	return names[:min(len(names), maxRecommendedCategories)], nil
+	list, _ := twitch.Decode[recommendedCategoriesData](data)
+	return list.names(), nil
+}
+
+type recommendedCategoriesData struct {
+	Games *struct {
+		Edges []struct {
+			Node *model.GameData `json:"node"`
+		} `json:"edges"`
+	} `json:"games"`
+}
+
+func (d recommendedCategoriesData) names() []string {
+	if d.Games == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range d.Games.Edges {
+		if e.Node != nil && e.Node.Name != "" {
+			out = append(out, e.Node.Name)
+		}
+	}
+	return out
 }
 
 type recommendedStreamsData struct {
@@ -129,10 +151,12 @@ type recommendedStreamsData struct {
 	} `json:"game"`
 }
 
-func (t twitchIdle) streams(ctx context.Context, category string) ([]model.UserData, error) {
+func (t twitchIdle) streams(ctx context.Context, categories []string) ([]model.UserData, error) {
 	var ops []twitch.Op
-	for _, vars := range idleStreamVars(t.m.Settings.IdleBadges, category) {
-		ops = append(ops, twitch.RecommendedStreams.With(vars))
+	for _, category := range categories {
+		for _, vars := range idleStreamVars(t.m.Settings.IdleBadges, category) {
+			ops = append(ops, twitch.RecommendedStreams.With(vars))
+		}
 	}
 	responses, err := t.m.gql(ctx, ops...)
 	if err != nil {
@@ -150,7 +174,11 @@ func (t twitchIdle) streams(ctx context.Context, category string) ([]model.UserD
 			}
 		}
 	}
-	return interleave(lists), nil
+	var out []model.UserData
+	for _, category := range chunks(lists, max(1, len(lists)/max(1, len(categories)))) {
+		out = append(out, interleave(category)...)
+	}
+	return out, nil
 }
 
 func (t twitchIdle) badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
@@ -487,13 +515,14 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 	}
 	failed = cmp.Or(failed, err)
 	checked := map[twitch.Int]bool{}
-	for _, category := range categories {
-		found, err := src.streams(ctx, category)
+	listsPerCategory := len(idleStreamVars(m.Settings.IdleBadges, ""))
+	for _, part := range chunks(categories, idleStreamLists/listsPerCategory) {
+		found, err := src.streams(ctx, part)
 		if err != nil {
 			if !isGQLError(err) {
 				return nil, err
 			}
-			m.logf("Streams for idle badges unavailable in %s: %v", category, err)
+			m.logf("Streams for idle badges unavailable in %s: %v", strings.Join(part, ", "), err)
 			failed = cmp.Or(failed, err)
 			continue
 		}

@@ -173,11 +173,15 @@ var (
 			"edges { cursor node { id login displayName profileImageURL(width: 70) } } pageInfo { hasNextPage } } } }")
 
 	SideNav = raw("SideNavChannels",
-		"query SideNavChannels($input: SideNavInput!) { sideNav(input: $input) { sections { edges { node { id content { edges { node { __typename "+
+		"query SideNavChannels($input: SideNavInput!) { sideNav(input: $input) { sections { edges { node { id content { edges { node { "+
 			"... on Stream { broadcaster { id login displayName profileImageURL(width: 70) } } "+
-			"... on User { id login displayName profileImageURL(width: 70) } "+
-			"... on Game { id name } } } } } } } } }").
+			"... on User { id login displayName profileImageURL(width: 70) } } } } } } } } }").
 		With(Vars{"input": Vars{"followSortOrder": "RECS", "recommendationContext": Vars{"platform": "web"}}})
+
+	// RecommendedCategories needs a login to be sorted for the account. Twitch returns at most 100.
+	RecommendedCategories = raw("RecommendedCategories",
+		"query RecommendedCategories($options: GameOptions) { games(first: 100, options: $options) { edges { node { id name } } } }").
+		With(Vars{"options": Vars{"sort": "RELEVANCE", "recommendationsContext": Vars{"platform": "web"}}})
 
 	// RecommendedStreams needs a login to be sorted for the account.
 	RecommendedStreams = raw("RecommendedStreams",

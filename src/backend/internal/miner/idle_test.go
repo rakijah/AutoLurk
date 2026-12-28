@@ -32,6 +32,7 @@ type fakeIdle struct {
 	recommended []string
 	failing     map[string]error
 	searched    []string
+	requests    int
 }
 
 func (f *fakeIdle) users(_ context.Context, ids []int64) ([]model.UserData, error) {
@@ -42,9 +43,17 @@ func (f *fakeIdle) recommendedCategories(context.Context) ([]string, error) {
 	return f.recommended, f.failing["recommended"]
 }
 
-func (f *fakeIdle) streams(_ context.Context, category string) ([]model.UserData, error) {
-	f.searched = append(f.searched, category)
-	return idleUsers(f.live[category]...), f.failing[category]
+func (f *fakeIdle) streams(_ context.Context, categories []string) ([]model.UserData, error) {
+	f.requests++
+	f.searched = append(f.searched, categories...)
+	var out []model.UserData
+	for _, category := range categories {
+		if err := f.failing[category]; err != nil {
+			return nil, err
+		}
+		out = append(out, idleUsers(f.live[category]...)...)
+	}
+	return out, nil
 }
 
 func (f *fakeIdle) badges(_ context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
@@ -144,8 +153,41 @@ func TestIdleBadgeCategoryOrder(t *testing.T) {
 	if got := findIdle(t, m, f); got != 3 {
 		t.Errorf("channel = %d, want the first one with a badge", got)
 	}
-	if !slices.Equal(f.searched, []string{"Empty", "Art"}) {
-		t.Errorf("searched %v, want it to stop at the first match", f.searched)
+}
+
+// fillers are categories without streams that fill up a request.
+func fillers(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("Empty %d", i)
+	}
+	return out
+}
+
+func TestIdleBadgeSearchInParts(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Tags = []string{"a", "b"}
+	m.Settings.IdleBadges.RecommendedCategories = true
+	f := newFakeIdle(t, 1, 2)
+	f.recommended = append(fillers(20), "Retro")
+	f.recommended[15] = "Art"
+	f.live = map[string][]int64{"Art": {1}, "Retro": {2}}
+	if got := findIdle(t, m, f); got != 1 || f.requests != 2 || slices.Contains(f.searched, "Retro") {
+		t.Errorf("channel = %d after %d requests for %q, want it to stop after the second one", got, f.requests, f.searched)
+	}
+}
+
+func TestRecommendedCategories(t *testing.T) {
+	var d recommendedCategoriesData
+	data := `{"games":{"edges":[{"node":{"id":"1","name":"Art"}},{"node":null},{"node":{"id":"2","name":"Retro"}}]}}`
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.names(); !slices.Equal(got, []string{"Art", "Retro"}) {
+		t.Errorf("categories = %q", got)
+	}
+	if got := (recommendedCategoriesData{}).names(); len(got) != 0 {
+		t.Errorf("categories = %q without a list", got)
 	}
 }
 
@@ -168,14 +210,14 @@ func TestIdleBadgeCategories(t *testing.T) {
 
 func TestIdleBadgeErrors(t *testing.T) {
 	m := newTestMiner(t)
-	m.Settings.IdleBadges.Categories = []string{"Art", "Retro"}
+	m.Settings.IdleBadges.Categories = append(append([]string{"Art"}, fillers(idleStreamLists)...), "Retro")
 	m.Settings.IdleBadges.RecommendedCategories = true
 	f := newFakeIdle(t, 1)
 	f.live["Retro"] = []int64{1}
 	f.failing["recommended"] = &twitch.GQLError{Message: "failed"}
 	f.failing["Art"] = &twitch.GQLError{Message: "failed"}
 	if got := findIdle(t, m, f); got != 1 {
-		t.Errorf("channel = %d, want the search to go on after a failed category", got)
+		t.Errorf("channel = %d, want the search to go on after a failed request", got)
 	}
 	f.failing["Art"] = errors.New("no connection")
 	if _, err := m.findIdleBadge(t.Context(), f); err == nil {
@@ -185,12 +227,12 @@ func TestIdleBadgeErrors(t *testing.T) {
 
 func TestIdleBadgeLookupFails(t *testing.T) {
 	m := newTestMiner(t)
-	m.Settings.IdleBadges.Categories = []string{"Art", "Retro"}
+	m.Settings.IdleBadges.Categories = append(append([]string{"Art"}, fillers(idleStreamLists)...), "Retro")
 	f := newFakeIdle(t, 1, 2)
 	f.live = map[string][]int64{"Art": {1}, "Retro": {2}}
 	f.failing["badges 1"] = &twitch.GQLError{Message: "failed"}
 	if got := findIdle(t, m, f); got != 2 {
-		t.Errorf("channel = %d, want the one of the next category", got)
+		t.Errorf("channel = %d, want the one of the next request", got)
 	}
 	delete(f.campaigns, 2)
 	if _, err := m.findIdleBadge(t.Context(), f); err == nil {
