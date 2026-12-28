@@ -38,7 +38,7 @@ func (m *Miner) processDrops(ctx context.Context, _ int64, message jsontext.Valu
 	}
 	data := msg.Data
 	drop := m.drops[data.DropID]
-	watching := m.watching
+	watching := m.dropChannel
 	if msg.Type == "drop-claim" {
 		if drop == nil {
 			m.logf("Received a drop claim ID for a non-existing drop: %s", data.DropID)
@@ -69,7 +69,7 @@ func (m *Miner) processDrops(ctx context.Context, _ int64, message jsontext.Valu
 				}
 			}
 		}
-		if c.CanEarn(watching, false) {
+		if (watching != nil || !m.isWatching()) && c.CanEarn(watching, false) {
 			m.restartWatching()
 		} else {
 			m.changeState(InventoryFetch)
@@ -81,7 +81,7 @@ func (m *Miner) processDrops(ctx context.Context, _ int64, message jsontext.Valu
 		name = drop.Name
 	}
 	m.logf("Drop update from websocket: %s (%d/%d)", name, data.CurrentMinutes, data.Required)
-	if drop != nil && drop.CanEarn(m.watching, false) {
+	if drop != nil && drop.CanEarn(m.dropChannel, false) {
 		drop.UpdateMinutes(int(data.CurrentMinutes))
 		m.noteProgress(drop)
 	}
@@ -114,11 +114,7 @@ func (m *Miner) processNotifications(ctx context.Context, _ int64, message jsont
 
 func (m *Miner) processPoints(ctx context.Context, _ int64, message jsontext.Value) error {
 	return m.points.process(ctx, message, func(id int64) *model.Channel {
-		for _, w := range m.Watched() {
-			if w.Channel.ID == id {
-				return w.Channel
-			}
-		}
-		return nil
+		w, _ := m.PointsSlot(id)
+		return w.Channel
 	})
 }

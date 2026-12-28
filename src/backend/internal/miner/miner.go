@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -107,22 +108,23 @@ type Miner struct {
 	hooks       Hooks
 	log         *slog.Logger
 
-	ctx         context.Context
-	tw          *twitch.Client
-	pool        *pubsub.Pool
-	runCancel   context.CancelFunc
-	maintCancel context.CancelFunc
-	fatal       error
+	ctx context.Context
+	tw  *twitch.Client
+	// reportMinute is replaced in tests.
+	reportMinute func(tw *twitch.Client, ctx context.Context, channelID int64, login string, broadcastID int64) (bool, error)
+	pool         *pubsub.Pool
+	runCancel    context.CancelFunc
+	maintCancel  context.CancelFunc
+	fatal        error
 
 	state               State
 	requested           State
 	stateChange         event
 	watchingRestart     event
 	watchingSet         event
-	watching            *model.Channel
-	second              *model.Channel
-	primaryReason       WatchReason
-	secondReason        WatchReason
+	dropChannel         *model.Channel // requests the video, which earns drops and badges
+	dropReason          WatchReason
+	pointsSlots         []Watched // send the minute-watched event, which earns points and streaks
 	channels            map[int64]*model.Channel
 	channelList         []*model.Channel
 	wantedGames         []model.Game
@@ -207,8 +209,8 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 		avatarLookups:    map[string]bool{},
 		status:           "Idle",
 		activity:         ActivityDefault,
-		primaryReason:    ReasonNone,
-		secondReason:     ReasonNone,
+		dropReason:       ReasonNone,
+		reportMinute:     (*twitch.Client).SendMinuteWatched,
 	}
 	m.points = newChannelPoints(m)
 	m.outside = newOutsideWatching()
@@ -659,7 +661,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 			continue
 		}
 		steps = 0
-		if (m.state == Idle || m.watching != nil) && len(m.wantedGames) > 0 && !m.Settings.Paused {
+		if (m.state == Idle || m.isWatching()) && len(m.wantedGames) > 0 && !m.Settings.Paused {
 			set, err := m.wait(ctx, &m.stateChange, m.Intervals.SearchInterval())
 			if err != nil {
 				return err
@@ -818,7 +820,7 @@ func (m *Miner) waitForRetry(ctx context.Context, err error, delay time.Duration
 	secs := max(1, int(delay.Round(time.Second)/time.Second))
 	m.printf("Update failed, retrying in %d seconds: %v", secs, err)
 	m.status = "Update failed, retrying..."
-	if m.watching == nil {
+	if !m.isWatching() {
 		m.activity = ActivityIdle
 	} else {
 		m.activity = ActivityActive
@@ -934,16 +936,29 @@ func (m *Miner) Websockets() []pubsub.Status {
 	return m.pool.Statuses()
 }
 
-// Watched lists the watched channels; at most two.
+// Watched lists the channel watched for a drop or badge, then up to two watched for points and streaks. A channel can be
+// in both.
 func (m *Miner) Watched() []Watched {
-	if m.watching == nil {
-		return nil
+	var out []Watched
+	if m.dropChannel != nil {
+		out = append(out, Watched{m.dropChannel, m.dropReason})
 	}
-	if m.second != nil {
-		return []Watched{{m.watching, m.primaryReason}, {m.second, m.secondReason}}
-	}
-	return []Watched{{m.watching, m.primaryReason}}
+	return append(out, m.pointsSlots...)
 }
+
+func (m *Miner) isWatching() bool { return m.dropChannel != nil || len(m.pointsSlots) > 0 }
+
+// PointsSlot returns the slot that watches the channel for points or a streak.
+func (m *Miner) PointsSlot(channelID int64) (Watched, bool) {
+	i := slices.IndexFunc(m.pointsSlots, func(w Watched) bool { return w.Channel.ID == channelID })
+	if i < 0 {
+		return Watched{}, false
+	}
+	return m.pointsSlots[i], true
+}
+
+// DropChannel returns the channel watched for a drop or badge, nil if there is none.
+func (m *Miner) DropChannel() *model.Channel { return m.dropChannel }
 
 // Campaign finds a campaign of the inventory.
 func (m *Miner) Campaign(id string) *model.Campaign { return m.campaigns[id] }

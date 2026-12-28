@@ -463,12 +463,14 @@ func (a *Account) buildStatus() *statusDTO {
 		s.Pinned = &pinDTO{ID: p.ID, Name: p.Name, Game: p.Game.Name}
 	}
 	for _, ch := range m.ChannelList() {
-		if !ch.IsWatching {
+		if !ch.Is(m.DropChannel()) {
 			s.Channels = append(s.Channels, channelOf(ch, m))
 		}
 	}
 	for _, w := range m.Watched() {
-		s.Watching = append(s.Watching, channelOf(w.Channel, m))
+		dto := channelOf(w.Channel, m)
+		dto.Reason = new(w.Reason)
+		s.Watching = append(s.Watching, dto)
 	}
 	for _, p := range m.PointsChannels() {
 		s.PointsChannels = append(s.PointsChannels, channelOf(p.Channel, m))

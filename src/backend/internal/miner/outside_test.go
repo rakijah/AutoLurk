@@ -154,17 +154,13 @@ func TestReportedPointsChannelIsSkipped(t *testing.T) {
 	m.Do(func() {
 		m.points.channels = []*PointsChannel{first, second}
 		m.switchChannel()
-		if m.watching != first.Channel || m.second != second.Channel {
-			t.Fatalf("watching %v and %v", m.watching, m.second)
-		}
+		wantSlots(t, m, nil, Watched{first.Channel, ReasonPoints}, Watched{second.Channel, ReasonPoints})
 		m.applyReport("a", []OutsideWatch{reported(1)})
 		if m.requested != ChannelSwitch && m.state != ChannelSwitch {
 			t.Error("no switch requested")
 		}
 		m.switchChannel()
-		if m.watching != second.Channel || m.second != nil {
-			t.Errorf("watching %v and %v, want only the second channel", m.watching, m.second)
-		}
+		wantSlots(t, m, nil, Watched{second.Channel, ReasonPoints})
 	})
 }
 

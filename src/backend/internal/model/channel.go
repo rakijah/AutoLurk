@@ -11,7 +11,6 @@ type Channel struct {
 	Login    string
 	ACLBased bool
 
-	IsWatching    bool
 	StatusChecked bool
 	DisplayName   string
 	Stream        *LiveStream

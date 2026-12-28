@@ -196,7 +196,7 @@ func (m *Miner) idleAllowed() bool {
 // switchChannel decides whether to watch it.
 func (m *Miner) checkIdle(ctx context.Context) error {
 	free := func() bool {
-		return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.watching == nil || m.primaryReason == ReasonBadge)
+		return m.idleAllowed() && !m.lastUpdated.IsZero() && (!m.isWatching() || m.dropReason == ReasonBadge)
 	}
 	if m.Settings.Paused || m.lastUpdated.IsZero() || len(m.outside.current()) > 0 {
 		m.idle.noOutsideSince = time.Time{}
@@ -258,7 +258,7 @@ func (m *Miner) watchIdleBadge() bool {
 		m.clearIdleBadge()
 		return false
 	}
-	m.watch(b.channel, ReasonBadge, nil, ReasonNone)
+	m.watch(b.channel, ReasonBadge, m.choosePoints(b.channel))
 	m.displayDrop(b.drop(), false)
 	return true
 }
@@ -402,13 +402,13 @@ func (m *Miner) SkipIdleBadge(campaignID string) bool {
 // SearchingIdleBadge is true from the end of an idle badge until another one is watched or none was found. Call it
 // within View.
 func (m *Miner) SearchingIdleBadge() bool {
-	return m.watching == nil && !m.Settings.Paused && (m.idle.searchNow || m.idle.badge != nil)
+	return !m.isWatching() && !m.Settings.Paused && (m.idle.searchNow || m.idle.badge != nil)
 }
 
 // stopIdleBadge stops watching the badge and looks for another one right away.
 func (m *Miner) stopIdleBadge() {
 	m.idle.searchNow = true
-	m.stopWatching()
+	m.stopDrop()
 	m.requestSwitch()
 }
 

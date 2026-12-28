@@ -299,7 +299,7 @@ func TestIdleBadgeStreamRefused(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
-		ch := m.watching
+		ch := m.dropChannel
 		m.streamRefused(ch)
 		m.switchChannel()
 		m.stopWatching()
@@ -426,7 +426,7 @@ func idleFor(t *testing.T, m *Miner, d time.Duration) {
 // trackFor lets time pass with the progress checks of the watch loop.
 func trackFor(t *testing.T, m *Miner, d time.Duration) {
 	t.Helper()
-	for end := time.Now().Add(d); time.Now().Before(end) && m.watching != nil; {
+	for end := time.Now().Add(d); time.Now().Before(end) && m.isWatching(); {
 		time.Sleep(watchInterval)
 		if err := m.trackIdleBadge(t.Context()); err != nil {
 			t.Fatal(err)
@@ -437,10 +437,10 @@ func trackFor(t *testing.T, m *Miner, d time.Duration) {
 func wantIdleChannel(t *testing.T, m *Miner, id int64) {
 	t.Helper()
 	switch {
-	case id == 0 && m.watching != nil:
-		t.Fatalf("watching %s for %s, want nothing", m.watching.Name(), m.primaryReason)
-	case id != 0 && (m.watching == nil || m.watching.ID != id || m.primaryReason != ReasonBadge):
-		t.Fatalf("watching %v for %s, want channel %d for its badge", m.watching, m.primaryReason, id)
+	case id == 0 && m.isWatching():
+		t.Fatalf("watching %v, want nothing", m.Watched())
+	case id != 0 && (m.dropChannel == nil || m.dropChannel.ID != id || m.dropReason != ReasonBadge):
+		t.Fatalf("watching %v for %s, want channel %d for its badge", m.dropChannel, m.dropReason, id)
 	}
 }
 
@@ -465,15 +465,15 @@ func TestIdleBadgeOnlyWhenAllowed(t *testing.T) {
 		"drop": func(m *Miner) {
 			ch := model.UserChannel(9, "nine", "Nine")
 			live(ch, 1)
-			m.watch(ch, ReasonDrop, nil, ReasonNone)
+			m.watch(ch, ReasonDrop, nil)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				block(m)
 				idleFor(t, m, 20*time.Minute)
-				if m.primaryReason == ReasonBadge || len(src.searched) != 0 {
-					t.Errorf("watching for %s after searching %v", m.primaryReason, src.searched)
+				if m.dropReason == ReasonBadge || len(src.searched) != 0 {
+					t.Errorf("watching for %s after searching %v", m.dropReason, src.searched)
 				}
 			})
 		})
@@ -509,12 +509,13 @@ func TestIdleBadgeTakeover(t *testing.T) {
 
 		live(points.Channel, 5)
 		m.switchChannel()
-		if m.watching != points.Channel || m.primaryReason != ReasonPoints || m.idle.badge != nil {
-			t.Fatalf("watching %v for %s, want the points channel", m.watching, m.primaryReason)
+		wantSlots(t, m, nil, Watched{points.Channel, ReasonPoints})
+		if m.idle.badge != nil {
+			t.Fatal("the badge was kept")
 		}
 		idleFor(t, m, 20*time.Minute)
-		if m.primaryReason != ReasonPoints {
-			t.Fatalf("watching for %s while a points channel is live", m.primaryReason)
+		if m.dropChannel != nil {
+			t.Fatalf("watching for %s while a points channel is live", m.dropReason)
 		}
 
 		points.Channel.Stream = nil
@@ -533,7 +534,7 @@ func TestIdleBadgeAfterDrop(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				ch := model.UserChannel(8, "eight", "Eight")
 				live(ch, 1)
-				m.watch(ch, ReasonDrop, nil, ReasonNone)
+				m.watch(ch, ReasonDrop, nil)
 				m.setOutsideDrop(outside)
 				idleFor(t, m, 20*time.Minute)
 
@@ -578,7 +579,7 @@ func TestIdleBadgeYieldsToDrop(t *testing.T) {
 		m.updateWantedGames()
 		m.switchChannel()
 		if m.dropWatching() != ch || m.idle.badge != nil {
-			t.Errorf("watching %v for %s, want the drop", m.watching, m.primaryReason)
+			t.Errorf("watching %v for %s, want the drop", m.dropChannel, m.dropReason)
 		}
 	})
 }
@@ -657,10 +658,10 @@ func TestIdleBadgeGoesOffline(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
-		if got := m.trackedChannels(1); len(got) != 1 || got[0] != m.watching {
+		if got := m.trackedChannels(1); len(got) != 1 || got[0] != m.dropChannel {
 			t.Errorf("tracked channels = %v", got)
 		}
-		m.setOffline(m.watching)
+		m.setOffline(m.dropChannel)
 		if m.requested != ChannelSwitch {
 			t.Error("no switch was requested")
 		}
@@ -756,7 +757,7 @@ func TestIdleBadgeStallsWithoutAnswers(t *testing.T) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
 		src.progressErr = errors.New("unavailable")
-		for end := time.Now().Add(20 * time.Minute); time.Now().Before(end) && m.watching != nil; {
+		for end := time.Now().Add(20 * time.Minute); time.Now().Before(end) && m.isWatching(); {
 			time.Sleep(watchInterval)
 			_ = m.trackIdleBadge(t.Context())
 		}

@@ -505,9 +505,9 @@ func channelOf(ch *model.Channel, m *miner.Miner) channelDTO {
 	}
 	for _, w := range m.Watched() {
 		if w.Channel.ID == ch.ID {
+			// If the channel is in both kinds of slots, the points slot comes last.
 			dto.Watching = true
 			dto.Reason = new(w.Reason)
-			break
 		}
 	}
 	if b, ok := m.Balance(ch.ID); ok {
