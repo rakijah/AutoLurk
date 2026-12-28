@@ -302,7 +302,9 @@ func (m *Miner) OutsideWatching() []OutsideWatch { return m.outside.current() }
 
 // DropPausedOutside is true while drops stall because a stream open outside AutoLurk takes the
 // account's only drop slot. Call it within View.
-func (m *Miner) DropPausedOutside() bool { return m.pausedOutside && m.outside.takesDrop() }
+func (m *Miner) DropPausedOutside() bool {
+	return m.dropWatching() != nil && m.pausedOutside && m.outside.takesDrop()
+}
 
 type liveUsersData struct {
 	Users []*struct {
@@ -350,6 +352,7 @@ func (m *Miner) ReportWatching(ctx context.Context, browser string, streams []Re
 func (m *Miner) applyReport(browser string, watches []OutsideWatch) {
 	before := m.outside.current()
 	added, ended := m.outside.report(browser, watches)
+	m.resumePausedDrop()
 	for _, w := range added {
 		m.printf("%s is being watched outside AutoLurk", w.Name)
 	}

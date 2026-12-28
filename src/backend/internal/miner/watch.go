@@ -316,7 +316,7 @@ func (m *Miner) watch(drop *model.Channel, reason WatchReason, points []Watched)
 		m.setOutsideDrop(nil)
 	}
 	m.syncChannelTopics()
-	if !sameDrop {
+	if !sameDrop || reason != previousReason {
 		var c *model.Campaign
 		if drop != nil {
 			c = m.activeCampaign(drop)
@@ -668,12 +668,16 @@ func (m *Miner) expireOutside() bool {
 	for _, w := range m.outside.expire() {
 		m.printf("%s is no longer watched outside AutoLurk", w.Name)
 	}
+	m.resumePausedDrop()
+	return !slices.Equal(m.outside.current(), before)
+}
+
+// resumePausedDrop gives the channel a new chance to make progress once no outside stream takes the drop slot.
+func (m *Miner) resumePausedDrop() {
 	if m.pausedOutside && !m.outside.takesDrop() {
-		// The channel gets a new chance to make progress.
 		m.pausedOutside = false
 		m.progressAt = time.Now()
 	}
-	return !slices.Equal(m.outside.current(), before)
 }
 
 func (m *Miner) setOutsideDrop(w *OutsideWatch) bool {

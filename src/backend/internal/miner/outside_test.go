@@ -277,6 +277,45 @@ func TestDropContinuesAfterDropsOnlyStream(t *testing.T) {
 	})
 }
 
+func TestPausedDropContinuesWithoutOutsideDrops(t *testing.T) {
+	m := newTestMiner(t)
+	m.testReport("a", 9)
+	m.Do(func() {
+		addDropChannel(t, m, 1, 5, false)
+		m.channelsFetchedAt = time.Now()
+		m.switchChannel()
+		m.pausedOutside, m.progressAt = true, time.Now().Add(-time.Hour)
+	})
+	m.testReportUse("a", 9, StreamUse{NoDrops: true})
+	m.Do(func() {
+		if m.pausedOutside || m.isStalled(m.dropWatching()) {
+			t.Error("the drop counts as stalled although the stream no longer takes its slot")
+		}
+	})
+}
+
+func TestDropsOnlyStreamPausesNoDrop(t *testing.T) {
+	m := newTestMiner(t)
+	m.testReport("a", 9)
+	m.Do(func() {
+		addDropChannel(t, m, 1, 5, false)
+		addPointsChannel(m, 2, false)
+		m.channelsFetchedAt = time.Now()
+		m.switchChannel()
+		m.pausedOutside = true
+		if !m.DropPausedOutside() {
+			t.Error("the paused drop isn't reported")
+		}
+	})
+	m.testReportUse("a", 9, StreamUse{NoPoints: true})
+	m.Do(func() {
+		m.switchChannel()
+		if m.dropChannel != nil || m.DropPausedOutside() {
+			t.Errorf("drop channel = %v, a paused drop is reported without one", m.dropChannel)
+		}
+	})
+}
+
 func TestReportedUseOfTwoBrowsers(t *testing.T) {
 	reportTest(t, func(m *Miner) {
 		m.testReportUse("a", 1, StreamUse{NoDrops: true})
@@ -325,10 +364,14 @@ func TestStalledDropNextToStreams(t *testing.T) {
 			reportTest(t, func(m *Miner) {
 				m.testReportUse("a", 9, tt.use)
 				m.Do(func() {
+					addDropChannel(t, m, 1, 5, false)
+					m.channelsFetchedAt = time.Now()
+					m.switchChannel()
 					m.pausedOutside = true
 					if m.DropPausedOutside() != tt.paused {
 						t.Errorf("paused = %v, want %v", !tt.paused, tt.paused)
 					}
+					m.stopWatching()
 				})
 			})
 		})

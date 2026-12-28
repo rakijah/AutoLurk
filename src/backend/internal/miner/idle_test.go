@@ -499,6 +499,19 @@ func TestIdleBadgeStartsAfterDelay(t *testing.T) {
 	})
 }
 
+func TestDropOnBadgeChannelIsShown(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		drop := addDropChannel(t, m, 1, 5, false)
+		m.channelsFetchedAt = time.Now()
+		m.switchChannel()
+		if m.dropWatching() != drop || m.progress.drop == nil || m.progress.drop.Campaign.IsChannelBadge {
+			t.Errorf("watching %v, showing %v, want the drop", m.dropWatching(), m.progress.drop)
+		}
+	})
+}
+
 func TestSkipIdleTimer(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 		runIdle(t, m)
