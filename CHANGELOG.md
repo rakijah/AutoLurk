@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Added
 
 - Anonymous mode in the browser extension: streams you watch yourself can stop earning drops, points and watch streaks, or both. The extension icon has a red dot while such a stream plays. AutoLurk uses the slots such a stream leaves free, and mines no drop while you watch a stream only for its drops
+- "Skip idle timer" in the Drops panel looks for a channel badge right away, without waiting for the 6 minutes of idling
 
 ### Changed
 

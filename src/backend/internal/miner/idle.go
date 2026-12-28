@@ -234,12 +234,21 @@ func (m *Miner) idleAllowed() bool {
 
 func (m *Miner) dropTakenOutside() bool { return m.outside.drop != nil || m.outside.takesDrop() }
 
+// dropSlotFree is true while nothing but an idle badge may use the drop slot.
+func (m *Miner) dropSlotFree() bool {
+	return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.dropChannel == nil || m.dropReason == ReasonBadge)
+}
+
+// needsIdleBadge is true while there is no drop to mine and no idle badge yet.
+func (m *Miner) needsIdleBadge() bool {
+	// The next drop may still be looked up otherwise.
+	settled := m.state == Idle || m.state == ChannelSwitch && m.isWatching() && !m.stateChange.isSet
+	return m.dropSlotFree() && settled && m.idle.badge == nil
+}
+
 // checkIdle looks for a badge once there is no drop to mine and no outside stream took the drop slot for a while.
 // switchChannel decides whether to watch it.
 func (m *Miner) checkIdle(ctx context.Context) error {
-	free := func() bool {
-		return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.dropChannel == nil || m.dropReason == ReasonBadge)
-	}
 	if m.Settings.Paused || m.lastUpdated.IsZero() || m.dropTakenOutside() {
 		m.idle.noOutsideSince = time.Time{}
 		return nil
@@ -248,9 +257,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 	if m.idle.noOutsideSince.IsZero() {
 		m.idle.noOutsideSince = now
 	}
-	// The next drop may still be looked up otherwise.
-	settled := m.state == Idle || m.state == ChannelSwitch && m.isWatching() && !m.stateChange.isSet
-	if !free() || !settled || m.idle.badge != nil ||
+	if !m.needsIdleBadge() ||
 		now.Sub(m.idle.noOutsideSince) < idleDelay || now.Before(m.idle.nextSearch) {
 		return nil
 	}
@@ -280,7 +287,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 		return nil
 	}
 	// Something else may have come up during the search.
-	if !free() {
+	if !m.dropSlotFree() {
 		return nil
 	}
 	badge.channel.Stream = stream
@@ -443,10 +450,30 @@ func (m *Miner) SkipIdleBadge(campaignID string) bool {
 	return true
 }
 
-// SearchingIdleBadge is true from the end of an idle badge until another one is watched or none was found. Call it
-// within View.
+// SearchingIdleBadge is true from the end of an idle badge or a skipped idle timer until a badge is watched or none was
+// found. Call it within View.
 func (m *Miner) SearchingIdleBadge() bool {
 	return m.dropChannel == nil && !m.Settings.Paused && (m.idle.searchNow || m.idle.badge != nil)
+}
+
+// IdleTimerRunning is true while the search for an idle badge waits for outside streams to be noticed. Call it within
+// View.
+func (m *Miner) IdleTimerRunning() bool {
+	since := m.idle.noOutsideSince
+	return m.needsIdleBadge() && !m.idle.searchNow && (since.IsZero() || time.Since(since) < idleDelay)
+}
+
+// SkipIdleTimer searches for an idle badge right away. It returns false if the timer isn't running. Call it within Do.
+func (m *Miner) SkipIdleTimer() bool {
+	if !m.IdleTimerRunning() {
+		return false
+	}
+	m.idle.noOutsideSince = time.Now().Add(-idleDelay)
+	m.idle.nextSearch = time.Time{}
+	m.idle.message = ""
+	m.idle.searchNow = true
+	m.idle.wake.set()
+	return true
 }
 
 // stopIdleBadge stops watching the badge and looks for another one right away.

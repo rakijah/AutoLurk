@@ -248,6 +248,14 @@ func (s *Server) apiRoutes() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+
+	s.account("POST /idle-timer/skip", func(w http.ResponseWriter, _ *http.Request, a *Account) {
+		if !a.skipIdleTimer() {
+			writeError(w, "The idle timer isn't running anymore")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 // account routes a pattern below /api/accounts/{account}, answering 404 for unknown accounts.

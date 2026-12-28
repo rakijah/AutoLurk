@@ -499,6 +499,45 @@ func TestIdleBadgeStartsAfterDelay(t *testing.T) {
 	})
 }
 
+func TestSkipIdleTimer(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		runIdle(t, m)
+		settle(m)
+		wantIdleChannel(t, m, 0)
+		// Left from a search before the timer started.
+		m.idle.nextSearch = time.Now().Add(idleSearchInterval)
+		if !m.IdleTimerRunning() || !m.SkipIdleTimer() {
+			t.Fatal("the timer isn't running")
+		}
+		if m.IdleTimerRunning() || !m.SearchingIdleBadge() || m.SkipIdleTimer() {
+			t.Error("the timer still runs, or the search isn't reported")
+		}
+		settle(m)
+		wantIdleChannel(t, m, 1)
+		if m.IdleTimerRunning() || m.SearchingIdleBadge() || m.SkipIdleTimer() {
+			t.Error("the timer or the search is still reported with a badge found")
+		}
+	})
+}
+
+func TestSkipIdleTimerWithoutResult(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.live["Art"] = nil
+		points := addPointsChannel(m, 8, false)
+		m.next(ChannelSwitch)
+		runIdle(t, m)
+		settle(m)
+		if !m.SkipIdleTimer() {
+			t.Fatal("the timer isn't running next to a points channel")
+		}
+		settle(m)
+		wantSlots(t, m, nil, Watched{points.Channel, ReasonPoints})
+		if m.IdleTimerRunning() || m.SearchingIdleBadge() || len(src.searched) != 1 {
+			t.Errorf("searched %d times, want once without a timer or search left", len(src.searched))
+		}
+	})
+}
+
 func TestIdleBadgeOnlyWhenAllowed(t *testing.T) {
 	for name, block := range map[string]func(m *Miner){
 		"off":     func(m *Miner) { m.Settings.IdleBadges.Enabled = false },
@@ -514,6 +553,9 @@ func TestIdleBadgeOnlyWhenAllowed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				block(m)
+				if m.SkipIdleTimer() {
+					t.Error("skipped a timer that isn't running")
+				}
 				idleFor(t, m, 20*time.Minute)
 				if m.dropReason == ReasonBadge || len(src.searched) != 0 {
 					t.Errorf("watching for %s after searching %v", m.dropReason, src.searched)

@@ -34,6 +34,7 @@ type statusDTO struct {
 	Outside           []outsideWatchDTO `json:"outside"`
 	DropPausedOutside bool              `json:"dropPausedOutside"`
 	SearchingBadge    bool              `json:"searchingBadge"`
+	IdleTimer         bool              `json:"idleTimer"`
 	Websockets        []websocketDTO    `json:"websockets"`
 	InventoryRevision int               `json:"inventoryRevision"`
 	HistoryRevision   int               `json:"historyRevision"`

@@ -84,8 +84,10 @@ export interface Status {
   pointsChannels: Channel[];
   outside: OutsideWatch[];
   dropPausedOutside: boolean;
-  /** Another idle badge is being searched after the last one ended. */
+  /** An idle badge is being searched after the last one ended or the idle timer was skipped. */
   searchingBadge: boolean;
+  /** The search for an idle badge is still waiting. */
+  idleTimer: boolean;
   websockets: { number: number; status: string; topics: number }[];
   inventoryRevision: number;
   historyRevision: number;

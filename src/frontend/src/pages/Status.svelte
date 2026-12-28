@@ -93,6 +93,17 @@
     if (!(await run('POST', `idle-badges/${badge.campaignId}/skip`, 'Badge skipped'))) endSkip();
   }
 
+  let skippingTimer = $state(false);
+
+  async function skipTimer() {
+    skippingTimer = true;
+    if (!(await run('POST', 'idle-timer/skip'))) skippingTimer = false;
+  }
+
+  $effect(() => {
+    if (!status.idleTimer) skippingTimer = false;
+  });
+
   function endSkip() {
     // Disabling the button took its focus away.
     if (skipped?.hadFocus) tick().then(() => document.activeElement === document.body && skipButton?.focus());
@@ -268,12 +279,19 @@
       {@render dropDetails(dropChannel)}
     {:else if slots.dropOutside.length > 0}
       <!-- Shown above. -->
+    {:else if status.searchingBadge}
+      <p role="status">Looking for a channel badge</p>
     {:else if status.login.loggedIn && !status.paused && listEmpty}
       <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
     {:else if status.login.loggedIn && !status.paused && priorityOnly}
       <p>No drop is being mined. Only categories in the whitelist are mined. <a href="#settings">Change drop settings</a></p>
     {:else}
       <p class="muted">No drop is being mined</p>
+    {/if}
+    {#if status.idleTimer}
+      <button class="timer" aria-busy={skippingTimer} disabled={skippingTimer} onclick={skipTimer}>
+        {#if skippingTimer}<Spinner label="Skipping" />{:else}<SkipForward size={16} aria-hidden="true" />{/if}Skip idle timer
+      </button>
     {/if}
     {#if status.pinned && !(dropChannel?.reason === 'drop' && progress)}
       <!-- Pinned, but nothing of it is being mined yet. -->
@@ -409,6 +427,10 @@
 
   .slot.outside {
     border-color: var(--warn);
+  }
+
+  .timer {
+    justify-self: start;
   }
 
   .drop {

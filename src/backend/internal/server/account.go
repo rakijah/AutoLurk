@@ -450,6 +450,7 @@ func (a *Account) buildStatus() *statusDTO {
 		Outside:           []outsideWatchDTO{},
 		DropPausedOutside: m.DropPausedOutside(),
 		SearchingBadge:    m.SearchingIdleBadge(),
+		IdleTimer:         m.IdleTimerRunning(),
 		Websockets:        []websocketDTO{},
 		InventoryRevision: a.inventoryRev,
 		HistoryRevision:   a.historyRev,
@@ -981,6 +982,13 @@ func (a *Account) addPointsChannel(ctx context.Context, id int64) string {
 func (a *Account) skipIdleBadge(campaignID string) bool {
 	ok := false
 	a.miner.Do(func() { ok = a.miner.SkipIdleBadge(campaignID) })
+	return ok
+}
+
+// skipIdleTimer returns false if the timer isn't running.
+func (a *Account) skipIdleTimer() bool {
+	ok := false
+	a.miner.Do(func() { ok = a.miner.SkipIdleTimer() })
 	return ok
 }
 
