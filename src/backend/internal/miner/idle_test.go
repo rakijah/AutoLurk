@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -997,6 +998,44 @@ func TestIdleBadgeEarnedMovesOn(t *testing.T) {
 		}
 		wantIdleChannel(t, m, 0)
 		settle(m)
+		wantIdleChannel(t, m, 2)
+	})
+}
+
+func TestIdleBadgeOfflineNextToPoints(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		var printed []string
+		m.hooks.Output = func(s string) {
+			if strings.Contains(s, "channel badge") && !strings.HasPrefix(s, "Watching") {
+				printed = append(printed, s)
+			}
+		}
+		points := addPointsChannel(m, 8, false)
+		m.next(ChannelSwitch)
+		runIdle(t, m)
+		sleep := func(d time.Duration) {
+			if err := m.sleep(t.Context(), d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sleep(idleDelay + time.Minute)
+		wantIdleChannel(t, m, 1)
+
+		src.live["Art"] = nil
+		m.setOffline(m.dropChannel)
+		sleep(3 * idleSearchInterval)
+		wantSlots(t, m, nil, Watched{points.Channel, ReasonPoints})
+		if len(printed) != 1 {
+			t.Errorf("printed %q, want the missing badge once", printed)
+		}
+		src.failing["Art"] = &twitch.GQLError{Message: "failed"}
+		sleep(idleSearchInterval + 2*idleRetryInterval)
+		if len(printed) != 2 {
+			t.Errorf("printed %q, want the failed search once", printed)
+		}
+		delete(src.failing, "Art")
+		src.live["Art"] = []int64{2}
+		sleep(idleRetryInterval + time.Minute)
 		wantIdleChannel(t, m, 2)
 	})
 }

@@ -3,6 +3,7 @@ package miner
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -81,6 +82,8 @@ type idleState struct {
 	// searchNow makes the idle loop search as soon as the miner is idle. It stays set until the search is done.
 	searchNow bool
 	wake      event
+	// message is the last printed search result, empty after a badge was found.
+	message string
 }
 
 // idleSource looks up what the search for an idle badge needs.
@@ -183,8 +186,17 @@ func (m *Miner) idleLoop(ctx context.Context) error {
 				return ctx.Err()
 			}
 			m.logf("Search for an idle badge failed: %v", err)
+			m.printIdleResult(fmt.Sprintf("The search for a channel badge failed, retrying in %.0f minutes", idleRetryInterval.Minutes()))
 		}
 	}
+}
+
+// printIdleResult prints why no idle badge is watched, but not again after each search.
+func (m *Miner) printIdleResult(message string) {
+	if message != m.idle.message {
+		m.Print(message)
+	}
+	m.idle.message = message
 }
 
 // idleAllowed is true while an idle badge may be watched if there is no drop to mine.
@@ -219,6 +231,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 		return err
 	}
 	if badge == nil {
+		m.printIdleResult(fmt.Sprintf("No channel badge to earn was found with your idle badge settings, searching again every %.0f minutes", idleSearchInterval.Minutes()))
 		return nil
 	}
 	user := badge.user
@@ -245,6 +258,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 	badge.progressAt = time.Now()
 	m.setAvatar(user.Login, user.ProfileImageURL)
 	m.idle.badge = badge
+	m.idle.message = ""
 	m.requestSwitch()
 	return nil
 }
@@ -276,6 +290,7 @@ func (m *Miner) clearIdleBadge() {
 
 // ApplyIdleSettings searches again with changed settings, or stops if idle badges were turned off. Call it within Do.
 func (m *Miner) ApplyIdleSettings() {
+	m.idle.message = ""
 	m.idle.nextSearch = time.Time{}
 	if m.idle.badge != nil {
 		m.requestSwitch()

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on 
 
 - AutoLurk mines a drop and watches two channels for watch streaks or channel points at the same time. A watch streak no longer interrupts a drop
 - Idle channel badges are mined whenever there is no drop to mine, also while channels are watched for streaks or points
+- The log shows when no idle channel badge was found or the search for one failed
 - Channels watched for streaks and points need far fewer requests. They no longer make progress on drops, such as those of categories that aren't on the whitelist
 - Two channels watched outside AutoLurk now take both points slots, because Twitch counts points on only two channels at once
 - The status page, the accounts page and the popup of the browser extension show the drop and the two points slots separately. An older extension shows only the first two channels until it is updated
