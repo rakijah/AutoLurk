@@ -512,8 +512,8 @@
       </button>
     {/snippet}
     {#snippet hint()}
-      Live channels in this list are watched for channel points when no drop is being mined, two at a time, top of the
-      list first. A watch streak on a listed channel is kept before anything else.
+      Live channels in this list are watched for channel points, two at a time and alongside drops, top of the list first.
+      Pending watch streaks come before channel points.
     {/snippet}
     {#snippet details(key)}
       {const info = $derived(pointsChannels.find((p) => String(p.id) === key))}
