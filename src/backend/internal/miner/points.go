@@ -565,8 +565,7 @@ func (cp *channelPoints) loadContext(ctx context.Context) error {
 
 func (cp *channelPoints) claim(ctx context.Context, channelID int64, claimID string) error {
 	m := cp.m
-	// Listed channels with Points unticked are skipped; channels watched for a drop are always claimed.
-	if p := cp.get(channelID); claimID == "" || (p != nil && !m.Settings.PointsOptions(p.Channel.ID).Points) {
+	if claimID == "" || cp.get(channelID) == nil || !m.Settings.PointsOptions(channelID).Points {
 		return nil
 	}
 	_, err := m.gql1(ctx, twitch.ClaimCommunityPoints.With(twitch.Vars{
@@ -704,10 +703,7 @@ func (cp *channelPoints) process(ctx context.Context, message jsontext.Value, wa
 		if data.Claim == nil {
 			return nil
 		}
-		channelID := int64(data.Claim.ChannelID)
-		if watched(channelID) != nil || cp.get(channelID) != nil {
-			return cp.claim(ctx, channelID, data.Claim.ID)
-		}
+		return cp.claim(ctx, int64(data.Claim.ChannelID), data.Claim.ID)
 	}
 	return nil
 }

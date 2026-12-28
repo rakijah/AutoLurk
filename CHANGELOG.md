@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format is based on 
 - Idle channel badges are searched in the 100 categories Twitch recommends most instead of 10, if recommended categories are turned on
 - The log shows when no idle channel badge was found or the search for one failed
 - Channels watched for streaks and points need far fewer requests. They no longer make progress on drops, such as those of categories that aren't on the whitelist
+- A channel watched for a drop or an idle channel badge no longer earns channel points, unless it is one of your points channels
 - Two channels watched outside AutoLurk now take both points slots, because Twitch counts points on only two channels at once
 - The status page, the accounts page and the popup of the browser extension show the drop and the two points slots separately. An older extension shows only the first two channels until it is updated
 

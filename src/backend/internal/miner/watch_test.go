@@ -72,11 +72,11 @@ func TestPointsSlots(t *testing.T) {
 		"list order":               {drop, []listed{{2, false}, {3, false}, {4, false}}, nil, []int64{2, 3}, []WatchReason{ReasonPoints, ReasonPoints}},
 		"streak and points":        {drop, []listed{{2, false}, {3, true}}, nil, []int64{3, 2}, []WatchReason{ReasonStreak, ReasonPoints}},
 		"pending streak only once": {"", []listed{{2, true}}, nil, []int64{2}, []WatchReason{ReasonStreak}},
-		"drop in the free slot":    {drop, []listed{{2, false}}, nil, []int64{2, 1}, []WatchReason{ReasonPoints, ReasonPoints}},
-		"drop alone":               {drop, nil, nil, []int64{1}, []WatchReason{ReasonPoints}},
+		"unlisted drop channel":    {drop, []listed{{2, false}}, nil, []int64{2}, []WatchReason{ReasonPoints}},
+		"drop alone":               {drop, nil, nil, nil, nil},
 		"listed drop channel":      {drop, []listed{{2, false}, {1, true}, {3, false}}, nil, []int64{1, 2}, []WatchReason{ReasonStreak, ReasonPoints}},
 		"points before the reward": {reward, []listed{{2, false}, {3, false}}, nil, []int64{2, 3}, []WatchReason{ReasonPoints, ReasonPoints}},
-		"reward in the free slot":  {reward, []listed{{2, true}}, nil, []int64{2, 1}, []WatchReason{ReasonStreak, ReasonPoints}},
+		"unlisted reward channel":  {reward, []listed{{2, true}}, nil, []int64{2}, []WatchReason{ReasonStreak}},
 		"one outside stream":       {drop, []listed{{2, false}, {3, false}}, []int64{9}, []int64{2}, []WatchReason{ReasonPoints}},
 		"listed channel outside":   {drop, []listed{{2, true}, {3, false}}, []int64{2}, []int64{3}, []WatchReason{ReasonPoints}},
 		"drop channel outside":     {reward, []listed{{2, false}}, []int64{1}, []int64{2}, []WatchReason{ReasonPoints}},
@@ -122,7 +122,7 @@ func TestStreakKeepsDrop(t *testing.T) {
 		drop := addDropChannel(t, m, 1, 5, false)
 		p := addPointsChannel(m, 2, false)
 		m.switchChannel()
-		wantSlots(t, m, drop, Watched{p.Channel, ReasonPoints}, Watched{drop, ReasonPoints})
+		wantSlots(t, m, drop, Watched{p.Channel, ReasonPoints})
 		at := time.Now().Add(-time.Minute)
 		m.progressAt, m.progressDropID = at, "A-drop"
 
@@ -223,9 +223,21 @@ func TestBothSignalsOnOneChannel(t *testing.T) {
 	signalTest(t, nil, func(m *Miner, s *signals) {
 		sent = s
 		addDropChannel(t, m, 1, 5, false)
+		addPointsChannel(m, 1, false)
 	})
 	if sent.video["b"] != 1 || sent.minute["b"] != 1 {
 		t.Errorf("signals = %v, want both once", sent)
+	}
+}
+
+func TestUnlistedDropChannelSendsVideoOnly(t *testing.T) {
+	var sent *signals
+	signalTest(t, nil, func(m *Miner, s *signals) {
+		sent = s
+		addDropChannel(t, m, 1, 5, false)
+	})
+	if sent.video["b"] != 1 || len(sent.minute) != 0 {
+		t.Errorf("signals = %v, want one video only", sent)
 	}
 }
 

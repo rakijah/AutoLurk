@@ -551,12 +551,18 @@ func TestIdleBadgeNextToPoints(t *testing.T) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
 		badge := m.dropChannel
-		wantSlots(t, m, badge, Watched{first.Channel, ReasonPoints}, Watched{badge, ReasonPoints})
+		wantSlots(t, m, badge, Watched{first.Channel, ReasonPoints})
 
 		second := addPointsChannel(m, 9, true)
 		m.switchChannel()
 		wantIdleChannel(t, m, 1)
 		wantSlots(t, m, badge, Watched{second.Channel, ReasonStreak}, Watched{first.Channel, ReasonPoints})
+
+		m.points.channels = nil
+		listed := addPointsChannel(m, 1, false)
+		m.switchChannel()
+		wantIdleChannel(t, m, 1)
+		wantSlots(t, m, badge, Watched{listed.Channel, ReasonPoints})
 	})
 }
 

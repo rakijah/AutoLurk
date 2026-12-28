@@ -168,7 +168,7 @@ func (m *Miner) switchChannel() {
 	if drop != nil && selected == nil && !drop.Is(m.dropWatching()) && len(m.wantedGames) > 0 &&
 		time.Since(m.channelsFetchedAt) > channelsMaxAge {
 		// The points slots don't wait for the lookup.
-		if points := m.choosePoints(m.dropChannel); m.dropChannel != nil || len(points) > 0 {
+		if points := m.choosePoints(); m.dropChannel != nil || len(points) > 0 {
 			m.watch(m.dropChannel, m.dropReason, points)
 		}
 		// Channels other than the watched ones aren't tracked live, so look again before switching.
@@ -182,7 +182,7 @@ func (m *Miner) switchChannel() {
 	if drop == nil {
 		reason = ReasonNone
 	}
-	if points := m.choosePoints(drop); drop != nil || len(points) > 0 {
+	if points := m.choosePoints(); drop != nil || len(points) > 0 {
 		m.watch(drop, reason, points)
 		if reason == ReasonBadge {
 			m.displayDrop(m.idle.badge.drop(), false)
@@ -222,9 +222,8 @@ func (m *Miner) chooseDrop(selected *model.Channel) *model.Channel {
 	return nil
 }
 
-// choosePoints fills the points slots: pending streaks first, then the listed channels. drop is the channel of the drop
-// slot, which only gets a slot if one is left.
-func (m *Miner) choosePoints(drop *model.Channel) []Watched {
+// choosePoints fills the points slots with listed channels, those with a pending streak first.
+func (m *Miner) choosePoints() []Watched {
 	// Twitch counts points on two channels at once, including those watched outside AutoLurk.
 	slots := maxPointsSlots - m.outside.pointsCount()
 	var out []Watched
@@ -239,12 +238,6 @@ func (m *Miner) choosePoints(drop *model.Channel) []Watched {
 	}
 	for _, p := range m.points.pointsCandidates() {
 		add(p.Channel, ReasonPoints)
-	}
-	if drop != nil {
-		if p := m.points.get(drop.ID); p != nil && p.Channel.Online() {
-			drop = p.Channel
-		}
-		add(drop, ReasonPoints)
 	}
 	return out
 }
@@ -391,10 +384,6 @@ func (m *Miner) stopWatching() {
 func (m *Miner) stopDrop() {
 	m.clearIdleBadge()
 	m.progress.display(nil, true)
-	if ch := m.dropChannel; ch != nil {
-		// It only had a points slot because it was watched anyway.
-		m.pointsSlots = withoutSlots(m.pointsSlots, func(w Watched) bool { return w.Channel == ch })
-	}
 	m.dropChannel, m.dropReason = nil, ReasonNone
 	m.setOutsideDrop(nil)
 	m.slotsRemoved()
