@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Anonymous mode in the browser extension: streams you watch yourself can stop earning drops, points and watch streaks, or both. The extension icon has a red dot while such a stream plays
+
 ### Changed
 
 - AutoLurk mines a drop and watches two channels for watch streaks or channel points at the same time. A watch streak no longer interrupts a drop

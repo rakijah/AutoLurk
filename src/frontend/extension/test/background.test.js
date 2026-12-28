@@ -53,8 +53,8 @@ function browser(local = { server: 'http://server:8080', client: 'c' }) {
     return on;
   };
   b.local = local;
-  b.playing = (tab, channels, { login = 'me', starting = [] } = {}) =>
-    new Promise((done) => run().message({ type: 'playing', login, channels, starting }, { tab: { id: tab } }, done));
+  b.playing = (tab, channels, { login = 'me', starting = [], ...toggles } = {}) =>
+    new Promise((done) => run().message({ type: 'playing', login, channels, starting, ...toggles }, { tab: { id: tab } }, done));
   b.sync = () => new Promise((done) => run().message({ type: 'sync' }, {}, done));
   b.close = (tab) => run().removed(tab);
   b.tick = () => run().alarm({ name: 'report' });
@@ -175,4 +175,24 @@ test('sends nothing without a server address', async () => {
   await b.playing(1, ['one']);
   assert.equal(b.requests.length, 0);
   assert.equal(b.badge, '');
+});
+
+test('reports streams with one toggle, but not with both', async () => {
+  const b = browser();
+  const both = { noDrops: true, noPoints: true };
+  await b.playing(1, ['one'], both);
+  assert.equal(b.requests.length, 0);
+  assert.equal(b.icon, 'icons/16-anonymous.png');
+  assert.equal(b.alarm, true);
+  b.answers = { 1: { login: 'me', channels: ['one'], starting: [], ...both } };
+  await b.tick();
+  assert.equal(b.icon, 'icons/16-anonymous.png');
+  await b.playing(2, ['two'], { noDrops: true });
+  assert.deepEqual(b.last(), [{ account: 'me', channels: ['two'] }]);
+  await b.close(2);
+  assert.deepEqual(b.last(), []);
+  assert.equal(b.icon, 'icons/16-anonymous.png');
+  await b.close(1);
+  assert.equal(b.icon, 'icons/16.png');
+  assert.equal(b.alarm, false);
 });

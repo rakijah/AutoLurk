@@ -4,6 +4,35 @@ const START_DELAY = 10_000;
 // First parts of an address that aren't channels.
 const PAGES = ['directory', 'downloads', 'drops', 'inventory', 'jobs', 'search', 'settings', 'subscriptions', 'turbo', 'videos', 'wallet'];
 
+const NO_TOGGLES = { noDrops: false, noPoints: false };
+
+async function readToggles() {
+  try {
+    return await chrome.storage.local.get(NO_TOGGLES);
+  } catch {
+    return NO_TOGGLES;
+  }
+}
+
+// The toggles apply to the whole life of a page.
+let toggles = null;
+const togglesRead = readToggles().then((stored) => {
+  toggles = stored;
+  sendToggles();
+  // The script in the page may start after this one.
+  document.addEventListener('autolurk-ready', sendToggles);
+});
+
+function sendToggles() {
+  document.dispatchEvent(new CustomEvent('autolurk-toggles', { detail: JSON.stringify(toggles) }));
+}
+
+async function reloadIfChanged() {
+  await togglesRead;
+  const { noDrops, noPoints } = await readToggles();
+  if (noDrops !== toggles.noDrops || noPoints !== toggles.noPoints) location.reload();
+}
+
 function channelOf(path) {
   const match = /^\/(?:popout\/(\w+)\/player|moderator\/(\w+)|(\w+))\/?$/.exec(path);
   const channel = (match?.[1] ?? match?.[2] ?? match?.[3])?.toLowerCase();
@@ -43,10 +72,12 @@ function state() {
     else if (video.duration > 1e9) (Date.now() - since >= START_DELAY ? active : starting).add(channel);
   }
   const login = /(?:^|; )login=(\w+)/.exec(document.cookie)?.[1]?.toLowerCase() ?? null;
-  return { login, channels: [...active], starting: [...starting].filter((c) => !active.has(c)) };
+  return { login, channels: [...active], starting: [...starting].filter((c) => !active.has(c)), ...toggles };
 }
 
 async function report() {
+  // The message about a closed page has to go out at once.
+  if (!toggles) await togglesRead;
   const current = state();
   const key = JSON.stringify(current);
   if (key === reported) return;
@@ -65,9 +96,15 @@ addEventListener('pagehide', () => {
   report();
 });
 
-addEventListener('pageshow', () => {
+addEventListener('pageshow', (event) => {
+  // The back button can bring back a page from before a change.
+  if (event.persisted) reloadIfChanged();
   for (const video of document.querySelectorAll('video')) if (!video.paused) onPlaying(video);
   report();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.noDrops || changes.noPoints)) reloadIfChanged();
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
