@@ -8,7 +8,7 @@
   import PointsBadges from '../components/PointsBadges.svelte';
   import Spinner from '../components/Spinner.svelte';
   import { errorText, get, send } from '../lib/api';
-  import { hasProgress, reasonText } from '../lib/channels';
+  import { reasonText, watchSlots } from '../lib/channels';
   import { dayText, formatDateTime, formatMinutes, formatNumber, formatPercent } from '../lib/format';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type { Channel, ClaimedDrop, OutsideWatch, Progress, Settings, Status } from '../lib/types';
@@ -26,17 +26,18 @@
   const historyRevision = $derived(status.historyRevision);
   const inventoryRevision = $derived(status.inventoryRevision);
   const error = $derived(historyError || settingsError);
+  const slots = $derived(watchSlots(status));
   // The skipped badge, shown until another one is watched or none was found.
   let skipped = $state.raw<{ channel: Channel; progress: Progress; hadFocus: boolean } | null>(null);
   let skipButton = $state<HTMLButtonElement>();
   const skipping = $derived(
     skipped !== null &&
-      (status.progress?.campaignId === skipped.progress.campaignId || (status.searchingBadge && !status.watching[0])),
+      (status.progress?.campaignId === skipped.progress.campaignId || (status.searchingBadge && !slots.drop)),
   );
   const progress = $derived(skipping ? skipped!.progress : status.progress);
   const priorityOnly = $derived(settings?.priorityMode === 'priorityOnly');
   const listEmpty = $derived(priorityOnly && settings?.priority.length === 0);
-  const hasDropSlot = $derived(status.watching.some((c) => c.reason === 'drop'));
+  const dropChannel = $derived(skipping ? skipped!.channel : slots.drop);
   const stateClass = $derived(
     status.error ? 'bad' : status.login.authorizeUrl || status.paused ? 'warn' : status.state === 'active' ? 'good' : 'muted',
   );
@@ -92,6 +93,17 @@
     if (!(await run('POST', `idle-badges/${badge.campaignId}/skip`, 'Badge skipped'))) endSkip();
   }
 
+  let skippingTimer = $state(false);
+
+  async function skipTimer() {
+    skippingTimer = true;
+    if (!(await run('POST', 'idle-timer/skip'))) skippingTimer = false;
+  }
+
+  $effect(() => {
+    if (!status.idleTimer) skippingTimer = false;
+  });
+
   function endSkip() {
     // Disabling the button took its focus away.
     if (skipped?.hadFocus) tick().then(() => document.activeElement === document.body && skipButton?.focus());
@@ -101,12 +113,6 @@
   $effect(() => {
     if (skipped && !skipping) endSkip();
   });
-
-  function outsideText(watch: OutsideWatch) {
-    if (watch.kind === 'drop') return 'Your drop progress is counted on this channel instead.';
-    if (!status.dropPausedOutside) return null;
-    return 'Drop progress is paused while it is open, because Twitch counts drops on only one stream. Close it to continue.';
-  }
 
   function channelText(channel: Channel) {
     if (channel.online) return channel.game ?? 'No game';
@@ -232,6 +238,14 @@
   {/if}
 {/snippet}
 
+{#snippet externally(watch: OutsideWatch, hint: string)}
+  {@render slotChannel(watch.channel, watch.login, watch.name, watch.avatarUrl, watch.inPointsList ? undefined : watch)}
+  <div class="with-help">
+    <p class="warn">Watched externally</p>
+    <HelpTip id="outside-{watch.login}-hint" label="Watched externally">{hint}</HelpTip>
+  </div>
+{/snippet}
+
 {#snippet badges(channel: Channel | null)}
   {#if channel && (channel.points !== null || channel.streak !== null)}
     <div class="pills"><PointsBadges {channel} /></div>
@@ -239,93 +253,113 @@
 {/snippet}
 
 <div class="grid">
-  {#each [0, 1] as index (index)}
-    {const channel = $derived(index === 0 && skipping ? skipped!.channel : status.watching[index])}
-    {const outside = $derived(index === 1 ? status.outside : [])}
-    {const dropHere = $derived(channel?.reason === 'drop' || (index === 0 && !hasDropSlot))}
-    <section class={['panel slot', { outside: outside.length > 0 }]}>
-      <h2>Watch slot {index + 1}</h2>
-      {#if outside.length > 0}
-        {#each outside as watch (watch.kind + watch.login)}
-          {@render slotChannel(watch.channel, watch.login, watch.name, watch.avatarUrl, watch.inPointsList ? undefined : watch)}
-          {const text = $derived(outsideText(watch))}
-          <div class="with-help">
-            <p class="warn">Watched externally</p>
-            {#if !text}
-              <HelpTip id="outside-{watch.login}-hint" label="Watched externally">
-                Earning channel points elsewhere. AutoLurk watches one channel less while it is open.
-              </HelpTip>
-            {/if}
-          </div>
-          {@render badges(watch.channel)}
-          {#if text}<p class="small muted wrap">{text}</p>{/if}
-        {/each}
-      {:else if channel}
-        {@render slotChannel(channel, channel.login, channel.name, channel.avatarUrl)}
-        <p class={['wrap', { good: hasProgress(channel) }]}>
-          {index === 0 && skipping ? 'Looking for another channel badge' : reasonText(channel)}
+  <section class={['panel slot wide', { outside: slots.dropOutside.length > 0 }]}>
+    <h2>Drops</h2>
+    {#each slots.dropOutside as watch (watch.login)}
+      {@render externally(watch, 'Earning drops elsewhere. AutoLurk mines no drop while it is open.')}
+    {/each}
+    {#if dropChannel}
+      {@render slotChannel(dropChannel, dropChannel.login, dropChannel.name, dropChannel.avatarUrl)}
+      {#if slots.countedOn}
+        <p class="warn wrap">
+          Your drop progress is counted on
+          <a href="https://www.twitch.tv/{slots.countedOn.login}" target="_blank" rel="noreferrer">{slots.countedOn.name}</a>
+          instead.
         </p>
-        {@render badges(channel)}
+      {:else if status.dropPausedOutside}
+        <p class="warn wrap">
+          Drop progress is paused, because Twitch counts drops on only one stream. Close the stream you watch yourself to
+          continue.
+        </p>
       {:else}
-        <p class="muted">No channel to watch</p>
+        <p class="good wrap">{skipping ? 'Looking for another channel badge' : reasonText(dropChannel)}</p>
       {/if}
-      {#if dropHere}
-        {#if channel && hasProgress(channel)}
-          {@render dropDetails(channel)}
-        {:else if status.login.loggedIn && !status.paused && listEmpty}
-          <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
-        {:else if status.login.loggedIn && !status.paused && priorityOnly}
-          <p>No drop is being mined. Only categories in the whitelist are mined. <a href="#settings">Change drop settings</a></p>
-        {/if}
-        {#if status.pinned && !(channel?.reason === 'drop' && progress)}
-          <!-- Pinned, but nothing of it is being mined yet. -->
-          <div class="item">
-            <p class="grow wrap">Pinned: {status.pinned.name} ({status.pinned.game})</p>
-            {@render unpin()}
-          </div>
-        {/if}
-      {/if}
-      {#if index === 0 && channel?.reason === 'drop' && status.channels.length > 0}
-        <details class="others">
-          <summary>Other channels ({status.channels.length})</summary>
-          <table>
-            <thead>
+      <!-- Otherwise shown in the points slot. -->
+      {#if !slots.points.some(({ channel }) => channel?.id === dropChannel.id)}{@render badges(dropChannel)}{/if}
+      {@render dropDetails(dropChannel)}
+    {:else if slots.dropOutside.length > 0}
+      <!-- Shown above. -->
+    {:else if status.searchingBadge}
+      <p role="status">Looking for a channel badge</p>
+    {:else if status.login.loggedIn && !status.paused && listEmpty}
+      <p>The whitelist is empty. <a href="#settings">Add categories or change drop settings</a></p>
+    {:else if status.login.loggedIn && !status.paused && priorityOnly}
+      <p>No drop is being mined. Only categories in the whitelist are mined. <a href="#settings">Change drop settings</a></p>
+    {:else}
+      <p class="muted">No drop is being mined</p>
+    {/if}
+    {#if status.idleTimer}
+      <button class="timer" aria-busy={skippingTimer} disabled={skippingTimer} onclick={skipTimer}>
+        {#if skippingTimer}<Spinner label="Skipping" />{:else}<SkipForward size={16} aria-hidden="true" />{/if}Skip idle timer
+      </button>
+    {/if}
+    {#if status.pinned && !(dropChannel?.reason === 'drop' && progress)}
+      <!-- Pinned, but nothing of it is being mined yet. -->
+      <div class="item">
+        <p class="grow wrap">Pinned: {status.pinned.name} ({status.pinned.game})</p>
+        {@render unpin()}
+      </div>
+    {/if}
+    {#if dropChannel?.reason === 'drop' && status.channels.length > 0}
+      <details class="others">
+        <summary>Other channels ({status.channels.length})</summary>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Channel</th>
+              <th scope="col" class="number">Viewers</th>
+              <th scope="col"><span class="visually-hidden">Action</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each status.channels as other (other.id)}
               <tr>
-                <th scope="col">Channel</th>
-                <th scope="col" class="number">Viewers</th>
-                <th scope="col"><span class="visually-hidden">Action</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each status.channels as other (other.id)}
-                <tr>
-                  <td>
-                    <div class="item">
-                      <Avatar url={other.avatarUrl} size={24} />
-                      <div class="grow">
-                        <a href="https://www.twitch.tv/{other.login}" target="_blank" rel="noreferrer" class="wrap">
-                          {other.name}
-                        </a>
-                        <PointsBadges channel={other} />
-                        <div class="small muted wrap">{channelText(other)}</div>
-                      </div>
+                <td>
+                  <div class="item">
+                    <Avatar url={other.avatarUrl} size={24} />
+                    <div class="grow">
+                      <a href="https://www.twitch.tv/{other.login}" target="_blank" rel="noreferrer" class="wrap">
+                        {other.name}
+                      </a>
+                      <PointsBadges channel={other} />
+                      <div class="small muted wrap">{channelText(other)}</div>
                     </div>
-                  </td>
-                  <td class="number">{other.viewers === null ? '' : formatNumber(other.viewers)}</td>
-                  <td class="action">
-                    <button
-                      disabled={!other.online || status.paused}
-                      aria-label="Watch {other.name}"
-                      onclick={() => run('POST', `channels/${other.id}/watch`)}
-                    >
-                      <Eye size={16} aria-hidden="true" />Watch
-                    </button>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </details>
+                  </div>
+                </td>
+                <td class="number">{other.viewers === null ? '' : formatNumber(other.viewers)}</td>
+                <td class="action">
+                  <button
+                    disabled={!other.online || status.paused}
+                    aria-label="Watch {other.name}"
+                    onclick={() => run('POST', `channels/${other.id}/watch`)}
+                  >
+                    <Eye size={16} aria-hidden="true" />Watch
+                  </button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </details>
+    {/if}
+  </section>
+
+  {#each slots.points as { channel, outside }, index (index)}
+    <section class={['panel slot', { outside: outside.length > 0 }]}>
+      <h2>Points slot {index + 1}</h2>
+      {#each outside as watch (watch.login)}
+        {@render externally(
+          watch,
+          'Earning channel points elsewhere. AutoLurk watches one points channel less while it is open.',
+        )}
+        {@render badges(watch.channel)}
+      {/each}
+      {#if channel}
+        {@render slotChannel(channel, channel.login, channel.name, channel.avatarUrl)}
+        <p>{reasonText(channel)}</p>
+        {@render badges(channel)}
+      {:else if outside.length === 0}
+        <p class="muted">No channel to watch</p>
       {/if}
     </section>
   {/each}
@@ -369,7 +403,7 @@
     font-weight: 600;
   }
 
-  /* Two equal columns, so the panels below line up with the watch slots. */
+  /* Two equal columns for the points slots. */
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -393,6 +427,10 @@
 
   .slot.outside {
     border-color: var(--warn);
+  }
+
+  .timer {
+    justify-self: start;
   }
 
   .drop {

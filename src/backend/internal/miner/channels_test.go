@@ -56,7 +56,7 @@ func TestFailedStreamRequestIsNotRetried(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			m.Do(func() {
-				if ok, _ := m.sendWatch(ctx, ch); ok {
+				if ok, _ := m.sendVideo(ctx, ch); ok {
 					t.Error("counted as watched")
 				}
 			})
@@ -187,8 +187,7 @@ func TestNoProgressCheckAfterStop(t *testing.T) {
 		ch.Stream.StreamURL = closed.URL
 		m.Do(func() {
 			m.tw = tw
-			m.watch(ch, ReasonPoints, nil, ReasonNone)
-			m.lastPointsRefresh = time.Now()
+			m.watch(ch, ReasonDrop, nil)
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)

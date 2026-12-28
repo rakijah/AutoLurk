@@ -77,7 +77,7 @@ func (s *Settings) RemoveStartedBadge(campaignID string) {
 	s.StartedBadges = slices.DeleteFunc(s.StartedBadges, func(b StartedBadge) bool { return b.CampaignID == campaignID })
 }
 
-// IdleBadges are the options for earning channel badges while there is nothing else to watch.
+// IdleBadges are the options for earning channel badges while there is no drop to mine.
 type IdleBadges struct {
 	Enabled bool `json:"enabled"`
 	// Any language if empty.

@@ -3,6 +3,7 @@ package miner
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,8 +14,9 @@ import (
 )
 
 const (
-	maxRecommendedCategories = 10
-	idleCheckInterval        = 30 * time.Second
+	// How many lists of streams are looked up at once.
+	idleStreamLists   = 20
+	idleCheckInterval = 30 * time.Second
 	// A channel opened outside AutoLurk is only noticed by its watch points, which arrive about every 5 minutes.
 	idleDelay = 6 * time.Minute
 	// How long to wait after a search without a result.
@@ -26,7 +28,7 @@ const (
 	idleReportDelay = 5 * time.Minute
 )
 
-// idleBadge is a channel badge to earn while there is nothing else to watch.
+// idleBadge is a channel badge to earn while there is no drop to mine.
 type idleBadge struct {
 	user     model.UserData
 	campaign *model.Campaign
@@ -81,14 +83,17 @@ type idleState struct {
 	// searchNow makes the idle loop search as soon as the miner is idle. It stays set until the search is done.
 	searchNow bool
 	wake      event
+	// message is the last printed search result, empty after a badge was found.
+	message string
 }
 
 // idleSource looks up what the search for an idle badge needs.
 type idleSource interface {
 	users(ctx context.Context, ids []int64) ([]model.UserData, error)
 	recommendedCategories(ctx context.Context) ([]string, error)
-	// streams returns the live channels of the category that match the settings, best first.
-	streams(ctx context.Context, category string) ([]model.UserData, error)
+	// streams returns the live channels of the categories that match the settings, in the order of the categories and
+	// best first in each.
+	streams(ctx context.Context, categories []string) ([]model.UserData, error)
 	badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error)
 	progress(ctx context.Context, channelID int64) (channelProgressResponse, error)
 	playback(ctx context.Context, login string) (playbackToken, error)
@@ -105,13 +110,33 @@ func (t twitchIdle) users(ctx context.Context, ids []int64) ([]model.UserData, e
 }
 
 func (t twitchIdle) recommendedCategories(ctx context.Context) ([]string, error) {
-	data, err := t.m.gql1(ctx, twitch.SideNav)
+	data, err := t.m.gql1(ctx, twitch.RecommendedCategories)
 	if err != nil {
 		return nil, err
 	}
-	nav, _ := twitch.Decode[sideNavData](data)
-	names := nav.categories()
-	return names[:min(len(names), maxRecommendedCategories)], nil
+	list, _ := twitch.Decode[recommendedCategoriesData](data)
+	return list.names(), nil
+}
+
+type recommendedCategoriesData struct {
+	Games *struct {
+		Edges []struct {
+			Node *model.GameData `json:"node"`
+		} `json:"edges"`
+	} `json:"games"`
+}
+
+func (d recommendedCategoriesData) names() []string {
+	if d.Games == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range d.Games.Edges {
+		if e.Node != nil && e.Node.Name != "" {
+			out = append(out, e.Node.Name)
+		}
+	}
+	return out
 }
 
 type recommendedStreamsData struct {
@@ -126,10 +151,12 @@ type recommendedStreamsData struct {
 	} `json:"game"`
 }
 
-func (t twitchIdle) streams(ctx context.Context, category string) ([]model.UserData, error) {
+func (t twitchIdle) streams(ctx context.Context, categories []string) ([]model.UserData, error) {
 	var ops []twitch.Op
-	for _, vars := range idleStreamVars(t.m.Settings.IdleBadges, category) {
-		ops = append(ops, twitch.RecommendedStreams.With(vars))
+	for _, category := range categories {
+		for _, vars := range idleStreamVars(t.m.Settings.IdleBadges, category) {
+			ops = append(ops, twitch.RecommendedStreams.With(vars))
+		}
 	}
 	responses, err := t.m.gql(ctx, ops...)
 	if err != nil {
@@ -147,7 +174,11 @@ func (t twitchIdle) streams(ctx context.Context, category string) ([]model.UserD
 			}
 		}
 	}
-	return interleave(lists), nil
+	var out []model.UserData
+	for _, category := range chunks(lists, max(1, len(lists)/max(1, len(categories)))) {
+		out = append(out, interleave(category)...)
+	}
+	return out, nil
 }
 
 func (t twitchIdle) badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
@@ -183,22 +214,42 @@ func (m *Miner) idleLoop(ctx context.Context) error {
 				return ctx.Err()
 			}
 			m.logf("Search for an idle badge failed: %v", err)
+			m.printIdleResult(fmt.Sprintf("The search for a channel badge failed, retrying in %.0f minutes", idleRetryInterval.Minutes()))
 		}
 	}
 }
 
-// idleAllowed is true while nothing but an idle badge may be watched.
-func (m *Miner) idleAllowed() bool {
-	return m.Settings.IdleBadges.Enabled && !m.Settings.Paused && len(m.outside.current()) == 0
+// printIdleResult prints why no idle badge is watched, but not again after each search.
+func (m *Miner) printIdleResult(message string) {
+	if message != m.idle.message {
+		m.Print(message)
+	}
+	m.idle.message = message
 }
 
-// checkIdle looks for a badge once there is nothing else to do and no outside stream was open for a while.
+// idleAllowed is true while an idle badge may be watched if there is no drop to mine.
+func (m *Miner) idleAllowed() bool {
+	return m.Settings.IdleBadges.Enabled && !m.Settings.Paused && !m.dropTakenOutside()
+}
+
+func (m *Miner) dropTakenOutside() bool { return m.outside.drop != nil || m.outside.takesDrop() }
+
+// dropSlotFree is true while nothing but an idle badge may use the drop slot.
+func (m *Miner) dropSlotFree() bool {
+	return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.dropChannel == nil || m.dropReason == ReasonBadge)
+}
+
+// needsIdleBadge is true while there is no drop to mine and no idle badge yet.
+func (m *Miner) needsIdleBadge() bool {
+	// The next drop may still be looked up otherwise.
+	settled := m.state == Idle || m.state == ChannelSwitch && m.isWatching() && !m.stateChange.isSet
+	return m.dropSlotFree() && settled && m.idle.badge == nil
+}
+
+// checkIdle looks for a badge once there is no drop to mine and no outside stream took the drop slot for a while.
 // switchChannel decides whether to watch it.
 func (m *Miner) checkIdle(ctx context.Context) error {
-	free := func() bool {
-		return m.idleAllowed() && !m.lastUpdated.IsZero() && (m.watching == nil || m.primaryReason == ReasonBadge)
-	}
-	if m.Settings.Paused || m.lastUpdated.IsZero() || len(m.outside.current()) > 0 {
+	if m.Settings.Paused || m.lastUpdated.IsZero() || m.dropTakenOutside() {
 		m.idle.noOutsideSince = time.Time{}
 		return nil
 	}
@@ -206,8 +257,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 	if m.idle.noOutsideSince.IsZero() {
 		m.idle.noOutsideSince = now
 	}
-	// The state isn't Idle while the next drop is still being looked up.
-	if !free() || m.state != Idle || m.idle.badge != nil ||
+	if !m.needsIdleBadge() ||
 		now.Sub(m.idle.noOutsideSince) < idleDelay || now.Before(m.idle.nextSearch) {
 		return nil
 	}
@@ -218,6 +268,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 		return err
 	}
 	if badge == nil {
+		m.printIdleResult(fmt.Sprintf("No channel badge to earn was found with your idle badge settings, searching again every %.0f minutes", idleSearchInterval.Minutes()))
 		return nil
 	}
 	user := badge.user
@@ -236,7 +287,7 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 		return nil
 	}
 	// Something else may have come up during the search.
-	if !free() {
+	if !m.dropSlotFree() {
 		return nil
 	}
 	badge.channel.Stream = stream
@@ -244,23 +295,22 @@ func (m *Miner) checkIdle(ctx context.Context) error {
 	badge.progressAt = time.Now()
 	m.setAvatar(user.Login, user.ProfileImageURL)
 	m.idle.badge = badge
+	m.idle.message = ""
 	m.requestSwitch()
 	return nil
 }
 
-// watchIdleBadge watches the idle badge and returns false if there is none to watch.
-func (m *Miner) watchIdleBadge() bool {
+// idleChannel returns the channel of the idle badge, nil if there is none to watch.
+func (m *Miner) idleChannel() *model.Channel {
 	b := m.idle.badge
 	if b == nil {
-		return false
+		return nil
 	}
 	if !m.idleAllowed() || !b.channel.Online() || !b.campaign.Active() {
 		m.clearIdleBadge()
-		return false
+		return nil
 	}
-	m.watch(b.channel, ReasonBadge, nil, ReasonNone)
-	m.displayDrop(b.drop(), false)
-	return true
+	return b.channel
 }
 
 func (m *Miner) clearIdleBadge() {
@@ -277,6 +327,7 @@ func (m *Miner) clearIdleBadge() {
 
 // ApplyIdleSettings searches again with changed settings, or stops if idle badges were turned off. Call it within Do.
 func (m *Miner) ApplyIdleSettings() {
+	m.idle.message = ""
 	m.idle.nextSearch = time.Time{}
 	if m.idle.badge != nil {
 		m.requestSwitch()
@@ -399,16 +450,36 @@ func (m *Miner) SkipIdleBadge(campaignID string) bool {
 	return true
 }
 
-// SearchingIdleBadge is true from the end of an idle badge until another one is watched or none was found. Call it
-// within View.
+// SearchingIdleBadge is true from the end of an idle badge or a skipped idle timer until a badge is watched or none was
+// found. Call it within View.
 func (m *Miner) SearchingIdleBadge() bool {
-	return m.watching == nil && !m.Settings.Paused && (m.idle.searchNow || m.idle.badge != nil)
+	return m.dropChannel == nil && !m.Settings.Paused && (m.idle.searchNow || m.idle.badge != nil)
+}
+
+// IdleTimerRunning is true while the search for an idle badge waits for outside streams to be noticed. Call it within
+// View.
+func (m *Miner) IdleTimerRunning() bool {
+	since := m.idle.noOutsideSince
+	return m.needsIdleBadge() && !m.idle.searchNow && (since.IsZero() || time.Since(since) < idleDelay)
+}
+
+// SkipIdleTimer searches for an idle badge right away. It returns false if the timer isn't running. Call it within Do.
+func (m *Miner) SkipIdleTimer() bool {
+	if !m.IdleTimerRunning() {
+		return false
+	}
+	m.idle.noOutsideSince = time.Now().Add(-idleDelay)
+	m.idle.nextSearch = time.Time{}
+	m.idle.message = ""
+	m.idle.searchNow = true
+	m.idle.wake.set()
+	return true
 }
 
 // stopIdleBadge stops watching the badge and looks for another one right away.
 func (m *Miner) stopIdleBadge() {
 	m.idle.searchNow = true
-	m.stopWatching()
+	m.stopDrop()
 	m.requestSwitch()
 }
 
@@ -473,13 +544,14 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 	}
 	failed = cmp.Or(failed, err)
 	checked := map[twitch.Int]bool{}
-	for _, category := range categories {
-		found, err := src.streams(ctx, category)
+	listsPerCategory := len(idleStreamVars(m.Settings.IdleBadges, ""))
+	for _, part := range chunks(categories, idleStreamLists/listsPerCategory) {
+		found, err := src.streams(ctx, part)
 		if err != nil {
 			if !isGQLError(err) {
 				return nil, err
 			}
-			m.logf("Streams for idle badges unavailable in %s: %v", category, err)
+			m.logf("Streams for idle badges unavailable in %s: %v", strings.Join(part, ", "), err)
 			failed = cmp.Or(failed, err)
 			continue
 		}

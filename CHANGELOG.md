@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- Anonymous mode in the browser extension: streams you watch yourself can stop earning drops, points and watch streaks, or both. The extension icon has a red dot while such a stream plays. AutoLurk uses the slots such a stream leaves free, and mines no drop while you watch a stream only for its drops
+- "Skip idle timer" in the Drops panel looks for a channel badge right away, without waiting for the 6 minutes of idling
+
+### Changed
+
+- AutoLurk mines a drop and watches two channels for watch streaks or channel points at the same time. A watch streak no longer interrupts a drop
+- Idle channel badges are mined whenever there is no drop to mine, also while channels are watched for streaks or points
+- Idle channel badges are searched in the 100 categories Twitch recommends most instead of 10, if recommended categories are turned on
+- The log shows when no idle channel badge was found or the search for one failed
+- Channels watched for streaks and points need far fewer requests. They no longer make progress on drops, such as those of categories that aren't on the whitelist
+- A channel watched for a drop or an idle channel badge no longer earns channel points, unless it is one of your points channels
+- Two channels watched outside AutoLurk now take both points slots, because Twitch counts points on only two channels at once
+- The status page, the accounts page and the popup of the browser extension show the drop and the two points slots separately. An older extension shows only the first two channels until it is updated
+
 ## [2.3.0] - 2026-12-26
 
 ### Added

@@ -6,6 +6,7 @@
   import Unlock from './components/Unlock.svelte';
   import { accounts } from './lib/accounts.svelte';
   import { errorText, onUnauthorized } from './lib/api';
+  import { watchSlots } from './lib/channels';
   import { live } from './lib/live.svelte';
   import { session } from './lib/session.svelte';
   import { toast } from './lib/toasts.svelte';
@@ -52,17 +53,22 @@
   });
 
   // Channels in the watch slots at the last status, to tell when a slot changes.
-  let watched: { account: string; ids: string[] } | null = null;
+  let watched: { account: string; drop?: string; points: string[] } | null = null;
   $effect(() => {
-    const watching = live.status?.watching;
-    if (!watching) return;
+    if (!live.status) return;
+    const { drop, points } = watchSlots(live.status);
     const account = accounts.current;
     if (watched?.account === account) {
-      watching.forEach((channel, index) => {
-        if (!watched!.ids.includes(channel.id)) toast(`Watch slot ${index + 1} now watches ${channel.name}`);
+      if (drop && drop.id !== watched.drop) {
+        toast(drop.reason === 'badge' ? `Now earning a channel badge on ${drop.name}` : `Now mining drops on ${drop.name}`);
+      }
+      points.forEach(({ channel }, index) => {
+        if (channel && channel.id !== drop?.id && !watched!.points.includes(channel.id)) {
+          toast(`Points slot ${index + 1} now watches ${channel.name}`);
+        }
       });
     }
-    watched = { account, ids: watching.map((c) => c.id) };
+    watched = { account, drop: drop?.id, points: points.flatMap(({ channel }) => channel?.id ?? []) };
   });
 
   $effect(() => {

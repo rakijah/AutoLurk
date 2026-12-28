@@ -15,6 +15,7 @@ const readState = () => chrome.storage.session.get({ tabs: {}, ended: {}, open: 
 const icon = (suffix) => ({ 16: `icons/16${suffix}.png`, 48: `icons/48${suffix}.png` });
 const ICON = icon('');
 const WATCHING_ICON = icon('-watching');
+const ANONYMOUS_ICON = icon('-anonymous');
 
 let queue = Promise.resolve();
 
@@ -38,19 +39,32 @@ function applyTab(state, id, report) {
     ? [...report.channels, ...report.starting.filter((c) => state.ended[c] || before.includes(c))]
     : [];
   for (const channel of before) if (!channels.includes(channel)) state.ended[channel] = now;
-  if (channels.length > 0) state.tabs[id] = { login: report.login, channels };
-  else delete state.tabs[id];
+  if (channels.length > 0) {
+    state.tabs[id] = { login: report.login, channels, noDrops: !!report.noDrops, noPoints: !!report.noPoints };
+  } else {
+    delete state.tabs[id];
+  }
 }
 
 function watching(tabs) {
-  const accounts = new Map();
-  for (const { login, channels } of Object.values(tabs)) {
-    accounts.set(login, new Set([...(accounts.get(login) ?? []), ...channels]));
+  const entries = new Map();
+  for (const { login, channels, noDrops, noPoints } of Object.values(tabs)) {
+    // Doesn't count for the account at all.
+    if (noDrops && noPoints) continue;
+    const key = JSON.stringify([login, noDrops, noPoints]);
+    const entry = entries.get(key) ?? {
+      account: login,
+      channels: [],
+      ...(noDrops && { noDrops }),
+      ...(noPoints && { noPoints }),
+    };
+    entry.channels = [...new Set([...entry.channels, ...channels])].slice(0, MAX_CHANNELS);
+    entries.set(key, entry);
   }
-  return [...accounts]
-    .slice(0, MAX_ACCOUNTS)
-    .map(([account, channels]) => ({ account, channels: [...channels].slice(0, MAX_CHANNELS) }));
+  return [...entries.values()].slice(0, MAX_ACCOUNTS);
 }
+
+const isAnonymous = (tabs) => Object.values(tabs).some((t) => t.noDrops || t.noPoints);
 
 async function clientId() {
   const { client } = await chrome.storage.local.get('client');
@@ -60,10 +74,10 @@ async function clientId() {
   return created;
 }
 
-/** Sends the list and returns the status of the answer, 0 if there was none. */
+/** Sends the list. The status is 0 if there was no answer. */
 async function send(list) {
   const { server, token } = await chrome.storage.local.get({ server: '', token: '' });
-  if (!server) return null;
+  if (!server) return { status: null, reported: false };
   let status = 0;
   let reported = false;
   try {
@@ -82,8 +96,7 @@ async function send(list) {
     // Shown by the badge.
   }
   await chrome.action.setBadgeText({ text: status === 0 || status === 401 ? '!' : '' });
-  await chrome.action.setIcon({ path: reported ? WATCHING_ICON : ICON });
-  return status;
+  return { status, reported };
 }
 
 async function sync(state, force = false) {
@@ -91,16 +104,19 @@ async function sync(state, force = false) {
   const open = list.length > 0;
   const changed = open || state.open || force;
   await chrome.storage.session.set({ ...state, open });
-  if (open) await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
+  if (Object.keys(state.tabs).length > 0) await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
   else await chrome.alarms.clear(ALARM);
-  return changed ? send(list) : null;
+  const { status, reported } = changed ? await send(list) : { status: null, reported: false };
+  await chrome.action.setIcon({ path: isAnonymous(state.tabs) ? ANONYMOUS_ICON : reported ? WATCHING_ICON : ICON });
+  return status;
 }
 
 async function updateTab(id, report) {
   const state = await readState();
-  const before = JSON.stringify(watching(state.tabs));
+  const summary = () => JSON.stringify([watching(state.tabs), isAnonymous(state.tabs)]);
+  const before = summary();
   applyTab(state, id, report);
-  if (JSON.stringify(watching(state.tabs)) === before) await chrome.storage.session.set(state);
+  if (summary() === before) await chrome.storage.session.set(state);
   else await sync(state);
 }
 

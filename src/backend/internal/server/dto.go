@@ -34,6 +34,7 @@ type statusDTO struct {
 	Outside           []outsideWatchDTO `json:"outside"`
 	DropPausedOutside bool              `json:"dropPausedOutside"`
 	SearchingBadge    bool              `json:"searchingBadge"`
+	IdleTimer         bool              `json:"idleTimer"`
 	Websockets        []websocketDTO    `json:"websockets"`
 	InventoryRevision int               `json:"inventoryRevision"`
 	HistoryRevision   int               `json:"historyRevision"`
@@ -46,6 +47,7 @@ type outsideWatchDTO struct {
 	Login        string            `json:"login"`
 	Name         string            `json:"name"`
 	Kind         miner.OutsideKind `json:"kind"`
+	NoPoints     bool              `json:"noPoints"`
 	AvatarURL    *string           `json:"avatarUrl"`
 	Channel      *channelDTO       `json:"channel"`
 	InPointsList bool              `json:"inPointsList"`
@@ -317,6 +319,8 @@ type watchingRequest struct {
 	Watching []struct {
 		Account  string   `json:"account"`
 		Channels []string `json:"channels"`
+		NoDrops  bool     `json:"noDrops"`
+		NoPoints bool     `json:"noPoints"`
 	} `json:"watching"`
 }
 
@@ -505,9 +509,9 @@ func channelOf(ch *model.Channel, m *miner.Miner) channelDTO {
 	}
 	for _, w := range m.Watched() {
 		if w.Channel.ID == ch.ID {
+			// If the channel is in both kinds of slots, the points slot comes last.
 			dto.Watching = true
 			dto.Reason = new(w.Reason)
-			break
 		}
 	}
 	if b, ok := m.Balance(ch.ID); ok {

@@ -251,7 +251,7 @@ func (a *Account) alertConditions() []alerts.Condition {
 	if m.DropPausedOutside() {
 		var names []string
 		for _, o := range m.OutsideWatching() {
-			if o.Kind == miner.OutsidePoints {
+			if o.Kind == miner.OutsidePoints && !o.NoDrops {
 				names = append(names, o.Name)
 			}
 		}
@@ -450,6 +450,7 @@ func (a *Account) buildStatus() *statusDTO {
 		Outside:           []outsideWatchDTO{},
 		DropPausedOutside: m.DropPausedOutside(),
 		SearchingBadge:    m.SearchingIdleBadge(),
+		IdleTimer:         m.IdleTimerRunning(),
 		Websockets:        []websocketDTO{},
 		InventoryRevision: a.inventoryRev,
 		HistoryRevision:   a.historyRev,
@@ -463,12 +464,14 @@ func (a *Account) buildStatus() *statusDTO {
 		s.Pinned = &pinDTO{ID: p.ID, Name: p.Name, Game: p.Game.Name}
 	}
 	for _, ch := range m.ChannelList() {
-		if !ch.IsWatching {
+		if !ch.Is(m.DropChannel()) {
 			s.Channels = append(s.Channels, channelOf(ch, m))
 		}
 	}
 	for _, w := range m.Watched() {
-		s.Watching = append(s.Watching, channelOf(w.Channel, m))
+		dto := channelOf(w.Channel, m)
+		dto.Reason = new(w.Reason)
+		s.Watching = append(s.Watching, dto)
 	}
 	for _, p := range m.PointsChannels() {
 		s.PointsChannels = append(s.PointsChannels, channelOf(p.Channel, m))
@@ -491,7 +494,7 @@ func (a *Account) outsideWatch(o miner.OutsideWatch) outsideWatchDTO {
 		ch = p.Channel
 	}
 	dto := outsideWatchDTO{
-		ChannelID: o.ChannelID, Login: o.Login, Name: o.Name, Kind: o.Kind, AvatarURL: avatarOf(o.Login, m),
+		ChannelID: o.ChannelID, Login: o.Login, Name: o.Name, Kind: o.Kind, NoPoints: o.NoPoints, AvatarURL: avatarOf(o.Login, m),
 		InPointsList: slices.ContainsFunc(m.Settings.PointsChannels, func(c settings.PointsChannelOptions) bool {
 			return c.ID == o.ChannelID
 		}),
@@ -979,6 +982,13 @@ func (a *Account) addPointsChannel(ctx context.Context, id int64) string {
 func (a *Account) skipIdleBadge(campaignID string) bool {
 	ok := false
 	a.miner.Do(func() { ok = a.miner.SkipIdleBadge(campaignID) })
+	return ok
+}
+
+// skipIdleTimer returns false if the timer isn't running.
+func (a *Account) skipIdleTimer() bool {
+	ok := false
+	a.miner.Do(func() { ok = a.miner.SkipIdleTimer() })
 	return ok
 }
 

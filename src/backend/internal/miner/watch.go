@@ -15,6 +15,8 @@ import (
 const (
 	minute     = time.Minute
 	almostDone = 10 * time.Second
+
+	maxPointsSlots = 2
 )
 
 type progressTracker struct {
@@ -59,8 +61,8 @@ func (m *Miner) displayFirstDrop(c *model.Campaign, countdown bool) {
 }
 
 func (m *Miner) dropWatching() *model.Channel {
-	if m.primaryReason == ReasonDrop {
-		return m.watching
+	if m.dropReason == ReasonDrop {
+		return m.dropChannel
 	}
 	return nil
 }
@@ -162,93 +164,82 @@ func (m *Miner) switchChannel() {
 		m.next(Idle)
 		return
 	}
-	// A channel watched outside AutoLurk takes one of Twitch's two watch slots.
-	slots := 2
-	if m.outside.openCount() > 0 {
-		slots = 1
-	}
-	var streaks, pointsChannels []*model.Channel
-	for _, p := range m.points.streakCandidates() {
-		if !m.outside.isWatched(p.Channel.ID) {
-			streaks = append(streaks, p.Channel)
-		}
-	}
-	for _, p := range m.points.pointsCandidates() {
-		if !m.outside.isWatched(p.Channel.ID) {
-			pointsChannels = append(pointsChannels, p.Channel)
-		}
-	}
-	if len(streaks) > 0 && selected == nil {
-		var second *model.Channel
-		reason := ReasonNone
-		switch {
-		case slots < 2:
-		case len(streaks) > 1:
-			second, reason = streaks[1], ReasonStreak
-		default:
-			for _, c := range pointsChannels {
-				if !c.Is(streaks[0]) {
-					second, reason = c, ReasonPoints
-					break
-				}
-			}
-		}
-		if second == nil {
-			reason = ReasonNone
-		}
-		m.watch(streaks[0], ReasonStreak, second, reason)
-		m.stateChange.reset()
-		return
-	}
-	var drop *model.Channel
-	if tracked := m.channelByID(selected); tracked != nil && m.canWatch(tracked) {
-		drop = tracked
-	} else {
-		ordered := slices.Clone(m.channelList)
-		slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return cmp.Compare(m.priority(a), m.priority(b)) })
-		for _, ch := range ordered {
-			if m.shouldSwitch(ch) {
-				drop = ch
-				break
-			}
-		}
-		if current := m.dropWatching(); drop == nil && current != nil && m.canWatch(current) {
-			drop = current
-		}
-	}
+	drop := m.chooseDrop(selected)
 	if drop != nil && selected == nil && !drop.Is(m.dropWatching()) && len(m.wantedGames) > 0 &&
 		time.Since(m.channelsFetchedAt) > channelsMaxAge {
+		// The points slots don't wait for the lookup.
+		if points := m.choosePoints(); m.dropChannel != nil || len(points) > 0 {
+			m.watch(m.dropChannel, m.dropReason, points)
+		}
 		// Channels other than the watched ones aren't tracked live, so look again before switching.
 		m.next(ChannelsFetch)
 		return
 	}
-	if drop != nil {
-		m.watch(drop, ReasonDrop, nil, ReasonNone)
-		m.stateChange.reset()
-		return
+	reason := ReasonDrop
+	if drop == nil {
+		drop, reason = m.idleChannel(), ReasonBadge
 	}
-	points := pointsChannels[:min(slots, len(pointsChannels))]
-	if len(points) > 0 {
-		var second *model.Channel
-		reason := ReasonNone
-		if len(points) > 1 {
-			second, reason = points[1], ReasonPoints
+	if drop == nil {
+		reason = ReasonNone
+	}
+	if points := m.choosePoints(); drop != nil || len(points) > 0 {
+		m.watch(drop, reason, points)
+		if reason == ReasonBadge {
+			m.displayDrop(m.idle.badge.drop(), false)
 		}
-		m.watch(points[0], ReasonPoints, second, reason)
 		m.stateChange.reset()
+		if drop == nil && m.idle.searchNow {
+			m.idle.wake.set()
+		}
 		return
 	}
-	if m.watchIdleBadge() {
-		m.stateChange.reset()
-		return
-	}
-	if m.watching != nil {
+	if m.outside.reservesDrop() {
+		m.idleReason = "A stream outside AutoLurk is earning drops"
+	} else if m.isWatching() {
 		m.Print("No available channels to watch. Waiting for an ONLINE channel...")
 	}
 	if m.idleReason == "" {
 		m.idleReason = "No live channel to watch"
 	}
 	m.next(Idle)
+}
+
+// chooseDrop returns the channel to watch for a drop, nil if there is none. selected was chosen by the user.
+func (m *Miner) chooseDrop(selected *model.Channel) *model.Channel {
+	if tracked := m.channelByID(selected); tracked != nil && m.canWatch(tracked) {
+		return tracked
+	}
+	ordered := slices.Clone(m.channelList)
+	slices.SortStableFunc(ordered, func(a, b *model.Channel) int { return cmp.Compare(m.priority(a), m.priority(b)) })
+	for _, ch := range ordered {
+		if m.shouldSwitch(ch) {
+			return ch
+		}
+	}
+	if current := m.dropWatching(); current != nil && m.canWatch(current) {
+		return current
+	}
+	return nil
+}
+
+// choosePoints fills the points slots with listed channels, those with a pending streak first.
+func (m *Miner) choosePoints() []Watched {
+	// Twitch counts points on two channels at once, including those watched outside AutoLurk.
+	slots := maxPointsSlots - m.outside.pointsCount()
+	var out []Watched
+	add := func(ch *model.Channel, reason WatchReason) {
+		if len(out) < slots && !m.outside.takesPoints(ch.ID) &&
+			!slices.ContainsFunc(out, func(w Watched) bool { return w.Channel.Is(ch) }) {
+			out = append(out, Watched{ch, reason})
+		}
+	}
+	for _, p := range m.points.streakCandidates() {
+		add(p.Channel, ReasonStreak)
+	}
+	for _, p := range m.points.pointsCandidates() {
+		add(p.Channel, ReasonPoints)
+	}
+	return out
 }
 
 func (m *Miner) channelByID(ch *model.Channel) *model.Channel {
@@ -277,7 +268,7 @@ func (m *Miner) priority(ch *model.Channel) int {
 }
 
 func (m *Miner) canWatch(ch *model.Channel) bool {
-	if m.Settings.Paused || !ch.Online() {
+	if m.Settings.Paused || !ch.Online() || m.outside.reservesDrop() {
 		return false
 	}
 	if until, ok := m.stalled[ch.ID]; ok && until.After(time.Now()) {
@@ -304,34 +295,19 @@ func (m *Miner) shouldSwitch(ch *model.Channel) bool {
 	return channelOrder < watchingOrder || (channelOrder == watchingOrder && ch.ACLBased && !watching.ACLBased)
 }
 
-func (m *Miner) watch(ch *model.Channel, reason WatchReason, second *model.Channel, secondReason WatchReason) {
+// watch sets the drop slot, with nil for none, and the points slots.
+func (m *Miner) watch(drop *model.Channel, reason WatchReason, points []Watched) {
 	m.activity = ActivityActive
 	m.idleReason = ""
 	if reason != ReasonBadge {
 		m.clearIdleBadge()
 	}
-	previous, previousSecond := m.watching, m.second
-	if previous != nil {
-		previous.IsWatching = false
-	}
-	if previousSecond != nil {
-		previousSecond.IsWatching = false
-	}
-	for _, listed := range m.channelList {
-		listed.IsWatching = listed.Is(ch) || listed.Is(second)
-	}
-	ch.IsWatching = true
-	if second != nil {
-		second.IsWatching = true
-	}
-	sameSecond := (second == nil && previousSecond == nil) || second.Is(previousSecond)
-	changed := !ch.Is(previous) || reason != m.primaryReason || !sameSecond || secondReason != m.secondReason
-	m.primaryReason = reason
-	m.second = second
-	m.secondReason = secondReason
-	m.watching = ch
+	before := m.watchedText()
+	previous, previousReason := m.dropChannel, m.dropReason
+	m.dropChannel, m.dropReason, m.pointsSlots = drop, reason, points
 	m.watchingSet.set()
-	if !ch.Is(previous) || reason != ReasonDrop {
+	sameDrop := (drop == nil && previous == nil) || drop.Is(previous)
+	if !sameDrop || reason != previousReason {
 		m.progressDropID = ""
 		m.progressAt = time.Now()
 		m.elsewhere = nil
@@ -340,19 +316,19 @@ func (m *Miner) watch(ch *model.Channel, reason WatchReason, second *model.Chann
 		m.setOutsideDrop(nil)
 	}
 	m.syncChannelTopics()
-	if !ch.Is(previous) {
-		if c := m.activeCampaign(ch); c != nil && c.FirstDrop() != nil {
+	if !sameDrop || reason != previousReason {
+		var c *model.Campaign
+		if drop != nil {
+			c = m.activeCampaign(drop)
+		}
+		if c != nil && c.FirstDrop() != nil {
 			m.displayDrop(c.FirstDrop(), false)
 		} else {
 			m.progress.display(nil, true)
 		}
 	}
-	if changed {
-		parts := make([]string, 0, 2)
-		for _, w := range m.Watched() {
-			parts = append(parts, w.Channel.Name()+reasonText(w.Reason))
-		}
-		m.Print("Watching: " + strings.Join(parts, ", "))
+	if text := m.watchedText(); text != before {
+		m.Print("Watching: " + text)
 	}
 	switch {
 	case m.watchedFor(ReasonDrop):
@@ -364,6 +340,17 @@ func (m *Miner) watch(ch *model.Channel, reason WatchReason, second *model.Chann
 	default:
 		m.status = "Earning channel points"
 	}
+}
+
+func (m *Miner) watchedText() string {
+	var parts []string
+	for i, w := range m.Watched() {
+		if i > 0 && w.Reason == ReasonPoints && w.Channel.Is(m.dropChannel) {
+			continue
+		}
+		parts = append(parts, w.Channel.Name()+reasonText(w.Reason))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (m *Miner) watchedFor(reasons ...WatchReason) bool {
@@ -389,20 +376,39 @@ func reasonText(reason WatchReason) string {
 }
 
 func (m *Miner) stopWatching() {
+	m.pointsSlots = nil
+	m.stopDrop()
+}
+
+// stopDrop ends the drop slot and keeps the points slots.
+func (m *Miner) stopDrop() {
 	m.clearIdleBadge()
 	m.progress.display(nil, true)
-	m.watching = nil
-	m.watchingSet.reset()
-	m.second = nil
-	m.primaryReason, m.secondReason = ReasonNone, ReasonNone
-	for _, ch := range m.channelList {
-		ch.IsWatching = false
-	}
-	for _, p := range m.points.channels {
-		p.Channel.IsWatching = false
-	}
+	m.dropChannel, m.dropReason = nil, ReasonNone
 	m.setOutsideDrop(nil)
+	m.slotsRemoved()
+}
+
+// stopOfflinePoints ends the points slots of offline channels and reports whether there were any.
+func (m *Miner) stopOfflinePoints() bool {
+	before := len(m.pointsSlots)
+	m.pointsSlots = withoutSlots(m.pointsSlots, func(w Watched) bool { return !w.Channel.Online() })
+	if len(m.pointsSlots) == before {
+		return false
+	}
+	m.slotsRemoved()
+	return true
+}
+
+func (m *Miner) slotsRemoved() {
+	if !m.isWatching() {
+		m.watchingSet.reset()
+	}
 	m.syncChannelTopics()
+}
+
+func withoutSlots(slots []Watched, remove func(Watched) bool) []Watched {
+	return slices.DeleteFunc(slices.Clone(slots), remove)
 }
 
 func (m *Miner) restartWatching() {
@@ -424,7 +430,19 @@ func (m *Miner) onDropClaimed(drop *model.Drop) {
 
 func (m *Miner) watchLoop(ctx context.Context) error {
 	for {
-		if m.watching == nil {
+		if ch := m.dropChannel; ch != nil && !ch.Online() {
+			wasDrop := m.dropReason == ReasonDrop
+			m.stopDrop()
+			if wasDrop {
+				m.requestRegather()
+			} else {
+				m.requestSwitch()
+			}
+		}
+		if m.stopOfflinePoints() {
+			m.requestSwitch()
+		}
+		if !m.isWatching() {
 			// Outside watching still has to expire while nothing is watched.
 			if m.expireOutside() {
 				m.requestSwitch()
@@ -434,47 +452,28 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			}
 			continue
 		}
-		ch := m.watching
-		if !ch.Online() {
-			wasDrop := m.primaryReason == ReasonDrop
-			m.stopWatching()
-			if wasDrop {
-				m.requestRegather()
-			} else {
-				m.requestSwitch()
-			}
-			continue
-		}
-		reason := m.primaryReason
+		drop, reason := m.dropChannel, m.dropReason
 		started := time.Now()
-		streakEnded := false
-		targets := []*model.Channel{ch}
-		if m.second != nil && m.second.Online() {
-			targets = append(targets, m.second)
+		streakEnded, err := m.watchPoints(ctx)
+		if err != nil {
+			return err
 		}
-		for _, target := range targets {
-			m.outside.minerWatched(target.ID)
-			ok, err := m.sendWatch(ctx, target)
+		// Another channel may have taken the drop slot in the meantime.
+		if drop != nil && m.dropChannel == drop {
+			ok, err := m.sendVideo(ctx, drop)
 			switch {
 			case canceled(ctx):
 				return ctx.Err()
 			case err != nil:
-				m.logf("Watch request failed for channel: %s\n%v", target.Name(), err)
-			case ok:
-				if m.points.addWatched(target.ID, watchInterval) {
-					streakEnded = true
-				}
-			default:
-				m.logf("Watch request failed for channel: %s", target.Name())
+				m.logf("Watch request failed for channel: %s\n%v", drop.Name(), err)
+			case !ok:
+				m.logf("Watch request failed for channel: %s", drop.Name())
 			}
 		}
-		if m.expireOutside() {
-			streakEnded = true
-		}
-		if streakEnded {
+		if m.expireOutside() || streakEnded {
 			m.requestSwitch()
 		}
-		if m.watchedFor(ReasonStreak, ReasonPoints) && time.Since(m.lastPointsRefresh) >= pointsRefreshInterval {
+		if len(m.points.channels) > 0 && len(m.pointsSlots) > 0 && time.Since(m.lastPointsRefresh) >= pointsRefreshInterval {
 			m.lastPointsRefresh = time.Now()
 			if err := m.points.refresh(ctx); err != nil {
 				if canceled(ctx) {
@@ -484,13 +483,13 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			}
 		}
 		if reason == ReasonDrop && slices.ContainsFunc(m.inventory, func(c *model.Campaign) bool { return c.IsReward }) &&
-			(ch.ID != m.lastRewardPollChan || time.Since(m.lastRewardPoll) >= rewardPollInterval) {
-			changed, err := m.pollRewardProgress(ctx, ch)
+			(drop.ID != m.lastRewardPollChan || time.Since(m.lastRewardPoll) >= rewardPollInterval) {
+			changed, err := m.pollRewardProgress(ctx, drop)
 			switch {
 			case canceled(ctx):
 				return ctx.Err()
 			case err != nil:
-				m.logf("Reward progress check failed for channel: %s\n%v", ch.Name(), err)
+				m.logf("Reward progress check failed for channel: %s\n%v", drop.Name(), err)
 			case changed:
 				m.changeState(GamesUpdate)
 			}
@@ -500,34 +499,34 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 				if canceled(ctx) {
 					return ctx.Err()
 				}
-				m.logf("Badge progress check failed for channel: %s\n%v", ch.Name(), err)
+				m.logf("Badge progress check failed for channel: %s\n%v", drop.Name(), err)
 			}
-			if m.watching == nil {
+			if !m.isWatching() {
 				continue
 			}
 		}
 		if err := m.sleep(ctx, remaining(15*time.Second, started)); err != nil {
 			return err
 		}
-		if m.watching == ch && m.primaryReason != ReasonBadge && m.progress.minuteAlmostDone() {
-			if err := m.estimateProgress(ctx, ch); err != nil {
+		if drop != nil && m.dropWatching() == drop && m.progress.minuteAlmostDone() {
+			if err := m.estimateProgress(ctx, drop); err != nil {
 				if canceled(ctx) {
 					return ctx.Err()
 				}
 				m.logf("Progress check failed: %v", err)
 			}
 		}
-		stalled := reason == ReasonDrop && m.dropWatching() == ch && m.isStalled(ch)
-		if stalled && m.outside.openCount() > 0 {
+		stalled := drop != nil && m.dropWatching() == drop && m.isStalled(drop)
+		if stalled && m.outside.takesDrop() {
 			if !m.pausedOutside {
-				m.printf("No drop progress on %s while a stream is open outside AutoLurk. Close it to continue.", ch.Name())
+				m.printf("No drop progress on %s while a stream is open outside AutoLurk. Close it to continue.", drop.Name())
 			}
 			m.pausedOutside = true
 		} else if stalled {
 			m.pausedOutside = false
-			m.printf("No drop progress on %s for %.0f minutes, looking for another channel", ch.Name(), m.Intervals.StallTimeout().Minutes())
-			m.stalled[ch.ID] = time.Now().Add(stallSkip)
-			m.stopWatching()
+			m.printf("No drop progress on %s for %.0f minutes, looking for another channel", drop.Name(), m.Intervals.StallTimeout().Minutes())
+			m.stalled[drop.ID] = time.Now().Add(stallSkip)
+			m.stopDrop()
 			m.requestRegather()
 			continue
 		}
@@ -536,6 +535,25 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// watchPoints reports the watched minutes of the points slots. It returns true if a streak was given up on. The error is
+// only set when the context is canceled.
+func (m *Miner) watchPoints(ctx context.Context) (streakEnded bool, err error) {
+	for _, w := range m.pointsSlots {
+		if _, ok := m.PointsSlot(w.Channel.ID); !ok {
+			continue
+		}
+		m.outside.minerWatched(w.Channel.ID)
+		ok, err := m.sendMinuteWatched(ctx, w.Channel)
+		if err != nil {
+			return false, err
+		}
+		if ok && m.points.addWatched(w.Channel.ID, watchInterval) {
+			streakEnded = true
+		}
+	}
+	return streakEnded, nil
 }
 
 type dropSession struct {
@@ -644,18 +662,22 @@ func (m *Miner) checkDropChannel(ctx context.Context, watching *model.Channel, c
 	return nil
 }
 
-// expireOutside forgets the channels no longer watched outside and reports whether there were any.
+// expireOutside forgets the channels no longer watched outside and reports whether anything changed.
 func (m *Miner) expireOutside() bool {
-	expired := m.outside.expire()
-	for _, w := range expired {
+	before := m.outside.current()
+	for _, w := range m.outside.expire() {
 		m.printf("%s is no longer watched outside AutoLurk", w.Name)
 	}
-	if m.pausedOutside && m.outside.openCount() == 0 {
-		// The channel gets a new chance to make progress.
+	m.resumePausedDrop()
+	return !slices.Equal(m.outside.current(), before)
+}
+
+// resumePausedDrop gives the channel a new chance to make progress once no outside stream takes the drop slot.
+func (m *Miner) resumePausedDrop() {
+	if m.pausedOutside && !m.outside.takesDrop() {
 		m.pausedOutside = false
 		m.progressAt = time.Now()
 	}
-	return len(expired) > 0
 }
 
 func (m *Miner) setOutsideDrop(w *OutsideWatch) bool {
@@ -705,7 +727,7 @@ func (m *Miner) activeCampaign(ch *model.Channel) *model.Campaign {
 	if len(m.wantedGames) == 0 {
 		return nil
 	}
-	watching := m.watching
+	watching := m.dropChannel
 	if watching == nil {
 		watching = ch
 	}

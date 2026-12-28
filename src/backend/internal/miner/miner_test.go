@@ -418,7 +418,7 @@ func TestOutsideWatchingExpiresWhileIdle(t *testing.T) {
 		})
 		time.Sleep(outsidePointsTimeout / 2)
 		m.View(func() {
-			if m.outside.openCount() > 0 {
+			if len(m.outside.order) > 0 {
 				t.Errorf("still watched outside: %v", m.outside.current())
 			}
 		})
@@ -693,24 +693,6 @@ func TestSideNavFollowed(t *testing.T) {
 	}
 	if _, ok := (sideNavData{}).followed(); ok {
 		t.Error("followed channels without a section")
-	}
-}
-
-func TestSideNavCategories(t *testing.T) {
-	var d sideNavData
-	data := `{"sideNav":{"sections":{"edges":[
-		{"node":{"id":"channels","content":{"edges":[{"node":{"__typename":"User","id":"2","login":"offline","name":"offline"}}]}}},
-		{"node":{"id":"categories","content":{"edges":[
-			{"node":{"__typename":"Game","id":"1","name":"Art"}},{"node":null},
-			{"node":{"__typename":"Game","id":"3","name":"Retro"}},{"node":{"__typename":"Game","id":"1","name":"Art"}}]}}}]}}}`
-	if err := json.Unmarshal([]byte(data), &d); err != nil {
-		t.Fatal(err)
-	}
-	if got := d.categories(); !slices.Equal(got, []string{"Art", "Retro"}) {
-		t.Errorf("categories = %v", got)
-	}
-	if got := (sideNavData{}).categories(); len(got) != 0 {
-		t.Errorf("categories without a sidebar = %v", got)
 	}
 }
 

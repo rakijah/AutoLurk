@@ -376,8 +376,8 @@
       <div class="with-help">
         <h2>Idle channel badges</h2>
         <HelpTip id="idle-hint" label="Idle channel badges">
-          Once there is nothing else to watch, a live channel with a watch badge is searched and watched until its badge
-          is earned. Drops, streaks and channel points come first. After a start, a pause or a stream open outside
+          Once there is no drop to mine, a live channel with a watch badge is searched and watched until its badge is
+          earned. Streaks and channel points are earned at the same time. After a start, a pause or a stream open outside
           AutoLurk, the search waits 6 minutes.
         </HelpTip>
       </div>
@@ -512,8 +512,8 @@
       </button>
     {/snippet}
     {#snippet hint()}
-      Live channels in this list are watched for channel points when no drop is being mined, two at a time, top of the
-      list first. A watch streak on a listed channel is kept before anything else.
+      Live channels in this list are watched for channel points, two at a time and alongside drops, top of the list first.
+      Pending watch streaks come before channel points.
     {/snippet}
     {#snippet details(key)}
       {const info = $derived(pointsChannels.find((p) => String(p.id) === key))}

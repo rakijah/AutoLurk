@@ -312,8 +312,8 @@ func (m *Miner) streamRefused(ch *model.Channel) {
 
 func escapeData(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
-// sendWatch requests the stream like a player does. It returns false if the channel wasn't watched.
-func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) {
+// sendVideo requests the stream like a player does. It returns false if the channel wasn't watched.
+func (m *Miner) sendVideo(ctx context.Context, ch *model.Channel) (bool, error) {
 	stream := ch.Stream
 	if stream == nil {
 		return false, nil
@@ -325,9 +325,6 @@ func (m *Miner) sendWatch(ctx context.Context, ch *model.Channel) (bool, error) 
 	if ok, err := m.requestStream(ctx, streamURL); err != nil || !ok {
 		// The URL may have expired.
 		stream.StreamURL = ""
-		return false, err
-	}
-	if err := m.sendMinuteWatched(ctx, ch); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -374,28 +371,34 @@ func (m *Miner) requestStream(ctx context.Context, streamURL string) (bool, erro
 	return true, nil
 }
 
-func (m *Miner) sendMinuteWatched(ctx context.Context, ch *model.Channel) error {
+// sendMinuteWatched reports a watched minute once it's due. It returns false if Twitch didn't accept it. The error is
+// only set when the context is canceled.
+func (m *Miner) sendMinuteWatched(ctx context.Context, ch *model.Channel) (bool, error) {
 	stream := ch.Stream
-	if stream == nil || time.Since(ch.LastMinuteWatched) < minuteWatchedInterval {
-		return nil
+	if stream == nil {
+		return false, nil
+	}
+	if time.Since(ch.LastMinuteWatched) < minuteWatchedInterval {
+		return true, nil
 	}
 	tw := m.tw
 	var sent bool
 	err := m.unlocked(ctx, func() (err error) {
-		sent, err = tw.SendMinuteWatched(ctx, ch.ID, ch.Login, stream.BroadcastID)
+		sent, err = m.reportMinute(tw, ctx, ch.ID, ch.Login, stream.BroadcastID)
 		return err
 	})
 	switch {
 	case canceled(ctx):
-		return ctx.Err()
+		return false, ctx.Err()
 	case err != nil:
 		m.logf("Minute-watched failed for channel %s: %v", ch.Login, err)
-	case sent:
-		ch.LastMinuteWatched = time.Now()
-	default:
+		return false, nil
+	case !sent:
 		m.logf("Minute-watched rejected for channel: %s", ch.Login)
+		return false, nil
 	}
-	return nil
+	ch.LastMinuteWatched = time.Now()
+	return true, nil
 }
 
 // orderedChannels is a set of channels by ID that keeps the order they were added in.
@@ -550,7 +553,7 @@ func (m *Miner) fetchChannels(ctx context.Context) error {
 	}
 	m.channelsFetchedAt = time.Now()
 	if m.dropWatching() != nil && current == nil {
-		m.stopWatching()
+		m.stopDrop()
 	}
 	for _, ch := range m.channelList {
 		if m.canWatch(ch) {
@@ -931,12 +934,12 @@ func (m *Miner) onChannelUpdate(ch *model.Channel, before, after *model.LiveStre
 		} else {
 			m.logf("%s goes ONLINE", ch.Name())
 		}
-	case watched && m.primaryReason == ReasonBadge:
+	case ch == m.dropChannel && m.dropReason == ReasonBadge:
 		if after == nil {
 			m.printf("%s goes OFFLINE, switching...", ch.Name())
 			m.requestSwitch()
 		}
-	case watched && m.dropWatching() == ch:
+	case ch == m.dropWatching():
 		if !m.canWatch(ch) {
 			if after == nil {
 				m.printf("%s goes OFFLINE, switching...", ch.Name())

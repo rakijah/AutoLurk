@@ -213,6 +213,7 @@ func TestRoutes(t *testing.T) {
 		{"GET", "/api/accounts/" + id + "/notifications", "localhost", 200, `{"url":"","hasToken":false,"disabled":[]}`, ""},
 		{"GET", "/api/accounts/" + id + "/follows", "localhost", 400, `{"message":"Log in to Twitch first"}`, ""},
 		{"POST", "/api/accounts/" + id + "/idle-badges/x/skip", "localhost", 400, `{"message":"This badge isn't being watched anymore"}`, ""},
+		{"POST", "/api/accounts/" + id + "/idle-timer/skip", "localhost", 400, `{"message":"The idle timer isn't running anymore"}`, ""},
 		{"DELETE", "/api/accounts/" + id, "localhost", 400, `{"message":"The last account can't be removed"}`, ""},
 	}
 	for _, tt := range tests {
@@ -363,6 +364,7 @@ func TestReportWatching(t *testing.T) {
 		want   string
 	}{
 		"matched":           {`{"client":"c","watching":[` + entry("someuser", 1) + `]}`, http.StatusOK, `{"accounts":["someuser"]}`},
+		"toggles":           {`{"client":"c","watching":[{"account":"someuser","channels":["a"],"noDrops":true},{"account":"someuser","channels":["a"],"noPoints":true}]}`, http.StatusOK, `{"accounts":["someuser"]}`},
 		"unknown account":   {`{"client":"c","watching":[` + entry("other", 1) + `]}`, http.StatusOK, `{"accounts":[]}`},
 		"no client":         {`{"watching":[]}`, http.StatusBadRequest, ""},
 		"long client":       {`{"client":"` + strings.Repeat("c", 65) + `"}`, http.StatusBadRequest, ""},

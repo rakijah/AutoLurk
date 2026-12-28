@@ -6,7 +6,16 @@ export interface Stored {
   login?: string;
 }
 
+/** What streams watched in this browser don't count for. */
+export interface Toggles {
+  noDrops: boolean;
+  noPoints: boolean;
+}
+
 export const readStorage = (): Promise<Stored> => chrome.storage.local.get(['server', 'token', 'login']);
+
+export const readToggles = (): Promise<Toggles> =>
+  chrome.storage.local.get<Toggles>({ noDrops: false, noPoints: false });
 
 /** Returns the origin of an address, which may lack "http://". */
 export function parseServer(input: string): string | null {

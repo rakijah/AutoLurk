@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -31,6 +32,7 @@ type fakeIdle struct {
 	recommended []string
 	failing     map[string]error
 	searched    []string
+	requests    int
 }
 
 func (f *fakeIdle) users(_ context.Context, ids []int64) ([]model.UserData, error) {
@@ -41,9 +43,17 @@ func (f *fakeIdle) recommendedCategories(context.Context) ([]string, error) {
 	return f.recommended, f.failing["recommended"]
 }
 
-func (f *fakeIdle) streams(_ context.Context, category string) ([]model.UserData, error) {
-	f.searched = append(f.searched, category)
-	return idleUsers(f.live[category]...), f.failing[category]
+func (f *fakeIdle) streams(_ context.Context, categories []string) ([]model.UserData, error) {
+	f.requests++
+	f.searched = append(f.searched, categories...)
+	var out []model.UserData
+	for _, category := range categories {
+		if err := f.failing[category]; err != nil {
+			return nil, err
+		}
+		out = append(out, idleUsers(f.live[category]...)...)
+	}
+	return out, nil
 }
 
 func (f *fakeIdle) badges(_ context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
@@ -143,8 +153,41 @@ func TestIdleBadgeCategoryOrder(t *testing.T) {
 	if got := findIdle(t, m, f); got != 3 {
 		t.Errorf("channel = %d, want the first one with a badge", got)
 	}
-	if !slices.Equal(f.searched, []string{"Empty", "Art"}) {
-		t.Errorf("searched %v, want it to stop at the first match", f.searched)
+}
+
+// fillers are categories without streams that fill up a request.
+func fillers(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("Empty %d", i)
+	}
+	return out
+}
+
+func TestIdleBadgeSearchInParts(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Tags = []string{"a", "b"}
+	m.Settings.IdleBadges.RecommendedCategories = true
+	f := newFakeIdle(t, 1, 2)
+	f.recommended = append(fillers(20), "Retro")
+	f.recommended[15] = "Art"
+	f.live = map[string][]int64{"Art": {1}, "Retro": {2}}
+	if got := findIdle(t, m, f); got != 1 || f.requests != 2 || slices.Contains(f.searched, "Retro") {
+		t.Errorf("channel = %d after %d requests for %q, want it to stop after the second one", got, f.requests, f.searched)
+	}
+}
+
+func TestRecommendedCategories(t *testing.T) {
+	var d recommendedCategoriesData
+	data := `{"games":{"edges":[{"node":{"id":"1","name":"Art"}},{"node":null},{"node":{"id":"2","name":"Retro"}}]}}`
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.names(); !slices.Equal(got, []string{"Art", "Retro"}) {
+		t.Errorf("categories = %q", got)
+	}
+	if got := (recommendedCategoriesData{}).names(); len(got) != 0 {
+		t.Errorf("categories = %q without a list", got)
 	}
 }
 
@@ -167,14 +210,14 @@ func TestIdleBadgeCategories(t *testing.T) {
 
 func TestIdleBadgeErrors(t *testing.T) {
 	m := newTestMiner(t)
-	m.Settings.IdleBadges.Categories = []string{"Art", "Retro"}
+	m.Settings.IdleBadges.Categories = append(append([]string{"Art"}, fillers(idleStreamLists)...), "Retro")
 	m.Settings.IdleBadges.RecommendedCategories = true
 	f := newFakeIdle(t, 1)
 	f.live["Retro"] = []int64{1}
 	f.failing["recommended"] = &twitch.GQLError{Message: "failed"}
 	f.failing["Art"] = &twitch.GQLError{Message: "failed"}
 	if got := findIdle(t, m, f); got != 1 {
-		t.Errorf("channel = %d, want the search to go on after a failed category", got)
+		t.Errorf("channel = %d, want the search to go on after a failed request", got)
 	}
 	f.failing["Art"] = errors.New("no connection")
 	if _, err := m.findIdleBadge(t.Context(), f); err == nil {
@@ -184,12 +227,12 @@ func TestIdleBadgeErrors(t *testing.T) {
 
 func TestIdleBadgeLookupFails(t *testing.T) {
 	m := newTestMiner(t)
-	m.Settings.IdleBadges.Categories = []string{"Art", "Retro"}
+	m.Settings.IdleBadges.Categories = append(append([]string{"Art"}, fillers(idleStreamLists)...), "Retro")
 	f := newFakeIdle(t, 1, 2)
 	f.live = map[string][]int64{"Art": {1}, "Retro": {2}}
 	f.failing["badges 1"] = &twitch.GQLError{Message: "failed"}
 	if got := findIdle(t, m, f); got != 2 {
-		t.Errorf("channel = %d, want the one of the next category", got)
+		t.Errorf("channel = %d, want the one of the next request", got)
 	}
 	delete(f.campaigns, 2)
 	if _, err := m.findIdleBadge(t.Context(), f); err == nil {
@@ -299,7 +342,7 @@ func TestIdleBadgeStreamRefused(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
-		ch := m.watching
+		ch := m.dropChannel
 		m.streamRefused(ch)
 		m.switchChannel()
 		m.stopWatching()
@@ -426,7 +469,7 @@ func idleFor(t *testing.T, m *Miner, d time.Duration) {
 // trackFor lets time pass with the progress checks of the watch loop.
 func trackFor(t *testing.T, m *Miner, d time.Duration) {
 	t.Helper()
-	for end := time.Now().Add(d); time.Now().Before(end) && m.watching != nil; {
+	for end := time.Now().Add(d); time.Now().Before(end) && m.isWatching(); {
 		time.Sleep(watchInterval)
 		if err := m.trackIdleBadge(t.Context()); err != nil {
 			t.Fatal(err)
@@ -437,10 +480,10 @@ func trackFor(t *testing.T, m *Miner, d time.Duration) {
 func wantIdleChannel(t *testing.T, m *Miner, id int64) {
 	t.Helper()
 	switch {
-	case id == 0 && m.watching != nil:
-		t.Fatalf("watching %s for %s, want nothing", m.watching.Name(), m.primaryReason)
-	case id != 0 && (m.watching == nil || m.watching.ID != id || m.primaryReason != ReasonBadge):
-		t.Fatalf("watching %v for %s, want channel %d for its badge", m.watching, m.primaryReason, id)
+	case id == 0 && m.isWatching():
+		t.Fatalf("watching %v, want nothing", m.Watched())
+	case id != 0 && (m.dropChannel == nil || m.dropChannel.ID != id || m.dropReason != ReasonBadge):
+		t.Fatalf("watching %v for %s, want channel %d for its badge", m.dropChannel, m.dropReason, id)
 	}
 }
 
@@ -456,6 +499,58 @@ func TestIdleBadgeStartsAfterDelay(t *testing.T) {
 	})
 }
 
+func TestDropOnBadgeChannelIsShown(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		drop := addDropChannel(t, m, 1, 5, false)
+		m.channelsFetchedAt = time.Now()
+		m.switchChannel()
+		if m.dropWatching() != drop || m.progress.drop == nil || m.progress.drop.Campaign.IsChannelBadge {
+			t.Errorf("watching %v, showing %v, want the drop", m.dropWatching(), m.progress.drop)
+		}
+	})
+}
+
+func TestSkipIdleTimer(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		runIdle(t, m)
+		settle(m)
+		wantIdleChannel(t, m, 0)
+		// Left from a search before the timer started.
+		m.idle.nextSearch = time.Now().Add(idleSearchInterval)
+		if !m.IdleTimerRunning() || !m.SkipIdleTimer() {
+			t.Fatal("the timer isn't running")
+		}
+		if m.IdleTimerRunning() || !m.SearchingIdleBadge() || m.SkipIdleTimer() {
+			t.Error("the timer still runs, or the search isn't reported")
+		}
+		settle(m)
+		wantIdleChannel(t, m, 1)
+		if m.IdleTimerRunning() || m.SearchingIdleBadge() || m.SkipIdleTimer() {
+			t.Error("the timer or the search is still reported with a badge found")
+		}
+	})
+}
+
+func TestSkipIdleTimerWithoutResult(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.live["Art"] = nil
+		points := addPointsChannel(m, 8, false)
+		m.next(ChannelSwitch)
+		runIdle(t, m)
+		settle(m)
+		if !m.SkipIdleTimer() {
+			t.Fatal("the timer isn't running next to a points channel")
+		}
+		settle(m)
+		wantSlots(t, m, nil, Watched{points.Channel, ReasonPoints})
+		if m.IdleTimerRunning() || m.SearchingIdleBadge() || len(src.searched) != 1 {
+			t.Errorf("searched %d times, want once without a timer or search left", len(src.searched))
+		}
+	})
+}
+
 func TestIdleBadgeOnlyWhenAllowed(t *testing.T) {
 	for name, block := range map[string]func(m *Miner){
 		"off":     func(m *Miner) { m.Settings.IdleBadges.Enabled = false },
@@ -465,15 +560,18 @@ func TestIdleBadgeOnlyWhenAllowed(t *testing.T) {
 		"drop": func(m *Miner) {
 			ch := model.UserChannel(9, "nine", "Nine")
 			live(ch, 1)
-			m.watch(ch, ReasonDrop, nil, ReasonNone)
+			m.watch(ch, ReasonDrop, nil)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				block(m)
+				if m.SkipIdleTimer() {
+					t.Error("skipped a timer that isn't running")
+				}
 				idleFor(t, m, 20*time.Minute)
-				if m.primaryReason == ReasonBadge || len(src.searched) != 0 {
-					t.Errorf("watching for %s after searching %v", m.primaryReason, src.searched)
+				if m.dropReason == ReasonBadge || len(src.searched) != 0 {
+					t.Errorf("watching for %s after searching %v", m.dropReason, src.searched)
 				}
 			})
 		})
@@ -500,27 +598,72 @@ func TestIdleBadgeStopsForOutsideStream(t *testing.T) {
 	})
 }
 
-func TestIdleBadgeTakeover(t *testing.T) {
+func TestIdleBadgeNextToPoints(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
-		points := newPointsChannel(model.UserChannel(9, "nine", "Nine"))
-		m.points.channels = []*PointsChannel{points}
+		first := addPointsChannel(m, 8, false)
+		m.next(ChannelSwitch)
+		m.switchChannel()
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
+		badge := m.dropChannel
+		wantSlots(t, m, badge, Watched{first.Channel, ReasonPoints})
 
-		live(points.Channel, 5)
+		second := addPointsChannel(m, 9, true)
 		m.switchChannel()
-		if m.watching != points.Channel || m.primaryReason != ReasonPoints || m.idle.badge != nil {
-			t.Fatalf("watching %v for %s, want the points channel", m.watching, m.primaryReason)
-		}
-		idleFor(t, m, 20*time.Minute)
-		if m.primaryReason != ReasonPoints {
-			t.Fatalf("watching for %s while a points channel is live", m.primaryReason)
-		}
-
-		points.Channel.Stream = nil
-		m.stopWatching()
-		idleFor(t, m, idleCheckInterval)
 		wantIdleChannel(t, m, 1)
+		wantSlots(t, m, badge, Watched{second.Channel, ReasonStreak}, Watched{first.Channel, ReasonPoints})
+
+		m.points.channels = nil
+		listed := addPointsChannel(m, 1, false)
+		m.switchChannel()
+		wantIdleChannel(t, m, 1)
+		wantSlots(t, m, badge, Watched{listed.Channel, ReasonPoints})
+	})
+}
+
+func TestIdleBadgeSearchNextToPoints(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		first, second := addPointsChannel(m, 8, false), addPointsChannel(m, 9, false)
+		points := []Watched{{first.Channel, ReasonPoints}, {second.Channel, ReasonPoints}}
+		m.next(ChannelSwitch)
+		runIdle(t, m)
+		settle(m)
+		wantSlots(t, m, nil, points...)
+		if err := m.sleep(t.Context(), idleDelay+time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		wantIdleChannel(t, m, 1)
+		wantSlots(t, m, m.dropChannel, points...)
+
+		m.SkipIdleBadge("1")
+		wantSlots(t, m, nil, points...)
+		if !m.SearchingIdleBadge() {
+			t.Error("the search isn't reported")
+		}
+		settle(m)
+		wantIdleChannel(t, m, 2)
+		wantSlots(t, m, m.dropChannel, points...)
+
+		m.SkipIdleBadge("2")
+		settle(m)
+		wantSlots(t, m, nil, points...)
+		if m.SearchingIdleBadge() {
+			t.Error("the search is still reported without a result")
+		}
+	})
+}
+
+func TestIdleBadgeKeepsPointsForOutsideStream(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, _ *fakeIdle) {
+		points := addPointsChannel(m, 8, false)
+		idleFor(t, m, idleDelay+time.Minute)
+		wantIdleChannel(t, m, 1)
+		m.outside.addPoints(OutsideWatch{ChannelID: 9, Kind: OutsidePoints})
+		m.switchChannel()
+		wantSlots(t, m, nil, Watched{points.Channel, ReasonPoints})
+		if m.idle.badge != nil {
+			t.Error("the badge was kept")
+		}
 	})
 }
 
@@ -533,19 +676,25 @@ func TestIdleBadgeAfterDrop(t *testing.T) {
 			idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 				ch := model.UserChannel(8, "eight", "Eight")
 				live(ch, 1)
-				m.watch(ch, ReasonDrop, nil, ReasonNone)
+				m.watch(ch, ReasonDrop, nil)
 				m.setOutsideDrop(outside)
 				idleFor(t, m, 20*time.Minute)
 
 				m.stopWatching()
 				m.state = ChannelsFetch
 				idleFor(t, m, time.Minute)
+				points := addPointsChannel(m, 7, false)
+				m.watch(nil, ReasonNone, []Watched{{points.Channel, ReasonPoints}})
+				m.next(ChannelSwitch)
+				idleFor(t, m, time.Minute)
 				if len(src.searched) != 0 {
 					t.Fatal("searched while the next drop is looked up")
 				}
+				m.points.channels = nil
+				m.stopWatching()
 				m.state = Idle
 				if outside != nil {
-					idleFor(t, m, idleDelay-2*time.Minute)
+					idleFor(t, m, idleDelay-3*time.Minute)
 					wantIdleChannel(t, m, 0)
 					idleFor(t, m, 2*time.Minute)
 				} else {
@@ -578,7 +727,7 @@ func TestIdleBadgeYieldsToDrop(t *testing.T) {
 		m.updateWantedGames()
 		m.switchChannel()
 		if m.dropWatching() != ch || m.idle.badge != nil {
-			t.Errorf("watching %v for %s, want the drop", m.watching, m.primaryReason)
+			t.Errorf("watching %v for %s, want the drop", m.dropChannel, m.dropReason)
 		}
 	})
 }
@@ -657,10 +806,10 @@ func TestIdleBadgeGoesOffline(t *testing.T) {
 	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
-		if got := m.trackedChannels(1); len(got) != 1 || got[0] != m.watching {
+		if got := m.trackedChannels(1); len(got) != 1 || got[0] != m.dropChannel {
 			t.Errorf("tracked channels = %v", got)
 		}
-		m.setOffline(m.watching)
+		m.setOffline(m.dropChannel)
 		if m.requested != ChannelSwitch {
 			t.Error("no switch was requested")
 		}
@@ -756,7 +905,7 @@ func TestIdleBadgeStallsWithoutAnswers(t *testing.T) {
 		idleFor(t, m, idleDelay+time.Minute)
 		wantIdleChannel(t, m, 1)
 		src.progressErr = errors.New("unavailable")
-		for end := time.Now().Add(20 * time.Minute); time.Now().Before(end) && m.watching != nil; {
+		for end := time.Now().Add(20 * time.Minute); time.Now().Before(end) && m.isWatching(); {
 			time.Sleep(watchInterval)
 			_ = m.trackIdleBadge(t.Context())
 		}
@@ -952,6 +1101,44 @@ func TestIdleBadgeEarnedMovesOn(t *testing.T) {
 		}
 		wantIdleChannel(t, m, 0)
 		settle(m)
+		wantIdleChannel(t, m, 2)
+	})
+}
+
+func TestIdleBadgeOfflineNextToPoints(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		var printed []string
+		m.hooks.Output = func(s string) {
+			if strings.Contains(s, "channel badge") && !strings.HasPrefix(s, "Watching") {
+				printed = append(printed, s)
+			}
+		}
+		points := addPointsChannel(m, 8, false)
+		m.next(ChannelSwitch)
+		runIdle(t, m)
+		sleep := func(d time.Duration) {
+			if err := m.sleep(t.Context(), d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sleep(idleDelay + time.Minute)
+		wantIdleChannel(t, m, 1)
+
+		src.live["Art"] = nil
+		m.setOffline(m.dropChannel)
+		sleep(3 * idleSearchInterval)
+		wantSlots(t, m, nil, Watched{points.Channel, ReasonPoints})
+		if len(printed) != 1 {
+			t.Errorf("printed %q, want the missing badge once", printed)
+		}
+		src.failing["Art"] = &twitch.GQLError{Message: "failed"}
+		sleep(idleSearchInterval + 2*idleRetryInterval)
+		if len(printed) != 2 {
+			t.Errorf("printed %q, want the failed search once", printed)
+		}
+		delete(src.failing, "Art")
+		src.live["Art"] = []int64{2}
+		sleep(idleRetryInterval + time.Minute)
 		wantIdleChannel(t, m, 2)
 	})
 }
