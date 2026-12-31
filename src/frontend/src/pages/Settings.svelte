@@ -10,6 +10,7 @@
   import { listCollections, lookUpCollection } from '../lib/collections';
   import { formatDateTime, formatNumber } from '../lib/format';
   import { languageName, languages } from '../lib/languages';
+  import { searchTags } from '../lib/tags';
   import { toast, toastError } from '../lib/toasts.svelte';
   import type {
     AlertType,
@@ -467,6 +468,7 @@
           inputLabel="Tag"
           emptyText="Any stream."
           names={idle.tags}
+          search={searchTags}
           normalize={cleanTag}
           onchange={(tags) => updateIdle({ tags })}
         >

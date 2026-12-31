@@ -970,6 +970,18 @@ func (a *Account) searchCategories(ctx context.Context, query string) ([]categor
 	return out, ""
 }
 
+func (a *Account) searchTags(ctx context.Context, query string) ([]string, string) {
+	query = settings.CleanTag(query)
+	if len([]rune(query)) < 2 {
+		return []string{}, ""
+	}
+	found, err := a.miner.SearchTags(ctx, query)
+	if err != nil {
+		return nil, twitchError(err)
+	}
+	return found, ""
+}
+
 // collections lists the known collections, the ones Twitch recommends to the account first.
 func (a *Account) collections(ctx context.Context) ([]settings.Collection, string) {
 	found, err := a.miner.Collections(ctx)

@@ -122,6 +122,14 @@ func TestSitemapCollections(t *testing.T) {
 	}
 }
 
+func TestSearchTagNames(t *testing.T) {
+	d, ok := twitch.Data[searchTagsData]([]byte(
+		`{"data":{"searchFreeformTags":{"edges":[{"node":{"tagName":"Vtuber"}},{"node":null},{"node":{"tagName":"VtuberEN"}}]}}}`))
+	if got := d.names(); !ok || !slices.Equal(got, []string{"Vtuber", "VtuberEN"}) {
+		t.Errorf("tags = %q", got)
+	}
+}
+
 func TestMergeCollections(t *testing.T) {
 	got := mergeCollections(
 		[]settings.Collection{{Slug: "vtuber", Name: "VTubers"}, {Slug: "artistic", Name: "Creative"}},

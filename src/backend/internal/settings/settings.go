@@ -123,14 +123,7 @@ func (b *IdleBadges) Normalize() {
 		}
 		return ""
 	})
-	b.Tags = cleaned(b.Tags, func(t string) string {
-		return strings.Map(func(r rune) rune {
-			if r == '#' || unicode.IsSpace(r) {
-				return -1
-			}
-			return r
-		}, t)
-	})
+	b.Tags = cleaned(b.Tags, CleanTag)
 	b.Tags = b.Tags[:min(len(b.Tags), MaxIdleTags)]
 	b.Categories = cleaned(b.Categories, strings.TrimSpace)
 	collections := []Collection{}
@@ -142,6 +135,16 @@ func (b *IdleBadges) Normalize() {
 		}
 	}
 	b.Collections = collections
+}
+
+// CleanTag removes the characters a stream tag can't have.
+func CleanTag(tag string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '#' || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, tag)
 }
 
 func (b IdleBadges) Equal(o IdleBadges) bool {

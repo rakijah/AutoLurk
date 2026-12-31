@@ -223,6 +223,14 @@ func (s *Server) apiRoutes() {
 		}
 		writeJSON(w, http.StatusOK, categories)
 	})
+	s.account("GET /tags", func(w http.ResponseWriter, r *http.Request, a *Account) {
+		tags, message := a.searchTags(r.Context(), r.URL.Query().Get("query"))
+		if tags == nil {
+			writeError(w, message)
+			return
+		}
+		writeJSON(w, http.StatusOK, tags)
+	})
 	s.account("GET /collections", func(w http.ResponseWriter, r *http.Request, a *Account) {
 		collections, message := a.collections(r.Context())
 		if collections == nil {

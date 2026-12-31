@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format is based on 
 ### Added
 
 - Idle channel badges can also be searched in Twitch collections, such as VTubers or Horror Games, if none was found in the categories. Add your own collections or use the ones Twitch recommends to you
+- Stream tags for idle channel badges are suggested while typing
 
 ## [2.4.0] - 2026-12-28
 

@@ -213,6 +213,9 @@ var (
 	SearchCategories = raw("SearchCategories",
 		"query SearchCategories($query: String!) { searchCategories(query: $query, first: 10) { edges { node { id name displayName boxArtURL(width: 52, height: 72) } } } }")
 
+	SearchTags = raw("SearchTags",
+		"query SearchTags($query: String!) { searchFreeformTags(userQuery: $query, first: 10) { edges { node { tagName } } } }")
+
 	NotificationsDelete = persisted("OnsiteNotifications_DeleteNotification",
 		"13d463c831f28ffe17dccf55b3148ed8b3edbbd0ebadd56352f1ff0160616816", nil)
 )

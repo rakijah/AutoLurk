@@ -35,7 +35,7 @@
     names: string[];
     /** Offered in the dropdown before the search results. */
     suggestions?: Suggestion[];
-    search?: (query: string) => Promise<Category[]>;
+    search?: (query: string) => Promise<Suggestion[]>;
     ordered?: boolean;
     inputLabel?: string;
     emptyText?: string;
@@ -103,7 +103,7 @@
     }
     searching = true;
     searchTimer = setTimeout(async () => {
-      let found: Category[] = [];
+      let found: Suggestion[] = [];
       try {
         found = await search(query);
       } catch {
