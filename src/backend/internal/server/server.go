@@ -223,6 +223,22 @@ func (s *Server) apiRoutes() {
 		}
 		writeJSON(w, http.StatusOK, categories)
 	})
+	s.account("GET /collections", func(w http.ResponseWriter, r *http.Request, a *Account) {
+		collections, message := a.collections(r.Context())
+		if collections == nil {
+			writeError(w, message)
+			return
+		}
+		writeJSON(w, http.StatusOK, collections)
+	})
+	s.account("GET /collections/lookup", func(w http.ResponseWriter, r *http.Request, a *Account) {
+		collection, message := a.lookUpCollection(r.Context(), r.URL.Query().Get("name"))
+		if collection == nil {
+			writeError(w, message)
+			return
+		}
+		writeJSON(w, http.StatusOK, collection)
+	})
 	s.account("PUT /points-channels/{id}", func(w http.ResponseWriter, r *http.Request, a *Account) {
 		id, ok := pathID(w, r)
 		if ok {

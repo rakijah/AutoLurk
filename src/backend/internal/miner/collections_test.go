@@ -107,6 +107,32 @@ func TestRecommendedCollections(t *testing.T) {
 	}
 }
 
+func TestSitemapCollections(t *testing.T) {
+	index := `<sitemap><loc>https://www.twitch.tv/sitemapv2_x_channels_0.xml.gz</loc></sitemap>
+		<sitemap><loc>https://www.twitch.tv/sitemapv2_x_referred-p_0.xml.gz</loc></sitemap>
+		<sitemap><loc>https://example.com/sitemapv2_x_referred-p_1.xml.gz</loc></sitemap>`
+	if got := sitemapPartRegex.FindAllString(index, -1); !slices.Equal(got, []string{"https://www.twitch.tv/sitemapv2_x_referred-p_0.xml.gz"}) {
+		t.Errorf("parts = %q", got)
+	}
+	got := sitemapCollections([]byte(`<url><loc>https://www.twitch.tv/directory/collection/vtuber</loc></url>
+		<url><loc>https://www.twitch.tv/directory/category/art</loc></url><url><loc>https://www.twitch.tv/directory/collection/djs</loc></url>
+		<url><loc>https://www.twitch.tv/directory/collection/vtuber</loc></url>`))
+	if !slices.Equal(got, []string{"vtuber", "djs"}) {
+		t.Errorf("slugs = %q", got)
+	}
+}
+
+func TestMergeCollections(t *testing.T) {
+	got := mergeCollections(
+		[]settings.Collection{{Slug: "vtuber", Name: "VTubers"}, {Slug: "artistic", Name: "Creative"}},
+		[]settings.Collection{{Slug: "creative", Name: "creative"}, {Slug: "irl", Name: "IRL"}, {Slug: "vtuber", Name: "VTubers"}},
+	)
+	want := []settings.Collection{{Slug: "vtuber", Name: "VTubers"}, {Slug: "artistic", Name: "Creative"}, {Slug: "irl", Name: "IRL"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("collections = %v", got)
+	}
+}
+
 func TestReadCollection(t *testing.T) {
 	c, err := readCollection([]byte(`{"data":{"browsableCollection":{"slug":"irl","name":{"fallbackLocalizedTitle":"IRL"}}}}`))
 	if err != nil || c == nil || *c != (settings.Collection{Slug: "irl", Name: "IRL"}) {

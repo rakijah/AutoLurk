@@ -1,6 +1,8 @@
 package twitch
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -135,6 +137,35 @@ func TestClosedAuthKeepsNewLogin(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestWebGzip(t *testing.T) {
+	c := NewClient(AndroidApp, NewLogin(), &SessionStore{}, func(string) {})
+	var file bytes.Buffer
+	w := gzip.NewWriter(&file)
+	if _, err := w.Write([]byte("sitemap")); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	for name, tt := range map[string]struct {
+		body   string
+		status int
+		limit  int64
+		want   string
+	}{
+		"file":      {file.String(), http.StatusOK, 7, "sitemap"},
+		"too large": {file.String(), http.StatusOK, 6, ""},
+		"not gzip":  {"<html>", http.StatusOK, 100, ""},
+		"not found": {file.String(), http.StatusNotFound, 100, ""},
+	} {
+		c.anon.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: tt.status, Body: io.NopCloser(strings.NewReader(tt.body))}, nil
+		})
+		got, err := c.WebGzip(t.Context(), "https://www.twitch.tv/x.gz", tt.limit)
+		if string(got) != tt.want || (err == nil) != (tt.want != "") {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}
 
 func TestAnonymousGQLAnswers(t *testing.T) {
 	for body, ok := range map[string]bool{

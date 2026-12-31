@@ -121,6 +121,22 @@ func TestFollowedBadgesSetting(t *testing.T) {
 	}
 }
 
+func TestCollectionSlug(t *testing.T) {
+	for input, want := range map[string]string{
+		" vtuber ": "vtuber",
+		"https://www.twitch.tv/directory/collection/VTuber?sort=x": "vtuber",
+		"https://twitch.tv/directory/collection/horror-games/":     "horror-games",
+		"https://www.twitch.tv/directory/category/art":             "",
+		"https://example.com/directory/collection/vtuber":          "",
+		"Horror Games": "",
+		"":             "",
+	} {
+		if got := collectionSlug(input); got != want {
+			t.Errorf("collectionSlug(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestIdleBadgesSetting(t *testing.T) {
 	a, err := newAccount("a", t.TempDir(), nil, func() string { return "" }, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -128,7 +144,8 @@ func TestIdleBadgesSetting(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{"priorityMode":"endingSoonest","idleBadges":{"enabled":true,"languages":["de","xx"],"tags":["#Cozy"],
-			"matchAllTags":true,"categories":["Art"],"recommendedCategories":true}}`,
+			"matchAllTags":true,"categories":["Art"],"recommendedCategories":true,
+			"collections":[{"slug":"vtuber","name":"VTubers"}],"recommendedCollections":true}}`,
 		`{"priorityMode":"endingSoonest"}`,
 	} {
 		var u settingsUpdate
@@ -140,7 +157,8 @@ func TestIdleBadgesSetting(t *testing.T) {
 		}
 		got := a.settingsResponse().Settings.IdleBadges
 		if !got.Enabled || !got.MatchAllTags || !got.RecommendedCategories || !slices.Equal(got.Languages, []string{"DE"}) ||
-			!slices.Equal(got.Tags, []string{"Cozy"}) || !slices.Equal(got.Categories, []string{"Art"}) {
+			!slices.Equal(got.Tags, []string{"Cozy"}) || !slices.Equal(got.Categories, []string{"Art"}) || !got.RecommendedCollections ||
+			!slices.Equal(got.Collections, []settings.Collection{{Slug: "vtuber", Name: "VTubers"}}) {
 			t.Errorf("after %s: %+v", body, got)
 		}
 	}

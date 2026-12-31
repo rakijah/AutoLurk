@@ -2,9 +2,13 @@ package miner
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/rakijah/autolurk/internal/model"
 	"github.com/rakijah/autolurk/internal/settings"
@@ -59,12 +63,133 @@ func (d recommendedCollectionsData) collections() []settings.Collection {
 	return out
 }
 
-// RecommendedCollections returns the collections Twitch recommends to the account. Call it without the lock.
-func (m *Miner) RecommendedCollections(ctx context.Context) ([]settings.Collection, error) {
+const (
+	sitemapURL          = "https://www.twitch.tv/sitemapv2_index.xml.gz"
+	maxSitemapSize      = 16 << 20
+	collectionsLifetime = 24 * time.Hour
+	collectionLookups   = 20
+)
+
+var (
+	// The part of the sitemap that has the collections.
+	sitemapPartRegex       = regexp.MustCompile(`https://www\.twitch\.tv/[^<\s]*_referred-p_[^<\s]*\.xml\.gz`)
+	sitemapCollectionRegex = regexp.MustCompile(`<loc>https://www\.twitch\.tv/directory/collection/([^<\s/?]+)`)
+)
+
+// listedCollections are the collections in Twitch's sitemap.
+type listedCollections struct {
+	mu        sync.Mutex
+	list      []settings.Collection
+	fetchedAt time.Time
+}
+
+func (l *listedCollections) get(ctx context.Context, tw *twitch.Client) ([]settings.Collection, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.fetchedAt.IsZero() && time.Since(l.fetchedAt) < collectionsLifetime {
+		return l.list, nil
+	}
+	list, err := fetchListedCollections(ctx, tw)
+	if err != nil {
+		return nil, err
+	}
+	l.list, l.fetchedAt = list, time.Now()
+	return list, nil
+}
+
+func fetchListedCollections(ctx context.Context, tw *twitch.Client) ([]settings.Collection, error) {
+	index, err := tw.WebGzip(ctx, sitemapURL, maxSitemapSize)
+	if err != nil {
+		return nil, err
+	}
+	var slugs []string
+	for _, part := range sitemapPartRegex.FindAllString(string(index), -1) {
+		data, err := tw.WebGzip(ctx, part, maxSitemapSize)
+		if err != nil {
+			return nil, err
+		}
+		slugs = append(slugs, sitemapCollections(data)...)
+	}
+	if len(slugs) == 0 {
+		return nil, errors.New("no collections in the sitemap")
+	}
+	var out []settings.Collection
+	for _, part := range chunks(slugs, collectionLookups) {
+		ops := make([]twitch.Op, len(part))
+		for i, slug := range part {
+			ops[i] = twitch.Collection.With(twitch.Vars{"slug": slug})
+		}
+		responses, err := tw.AnonymousGQL(ctx, ops...)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range responses {
+			c, err := readCollection(r)
+			if err != nil {
+				return nil, err
+			}
+			if c != nil {
+				out = append(out, *c)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b settings.Collection) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out, nil
+}
+
+func sitemapCollections(sitemap []byte) []string {
+	var out []string
+	for _, match := range sitemapCollectionRegex.FindAllSubmatch(sitemap, -1) {
+		if slug := settings.CollectionSlug(string(match[1])); slug != "" && !slices.Contains(out, slug) {
+			out = append(out, slug)
+		}
+	}
+	return out
+}
+
+// Collections returns the collections Twitch recommends to the account, followed by the others in its sitemap. It only
+// fails if both are unavailable. Call it without the lock.
+func (m *Miner) Collections(ctx context.Context) ([]settings.Collection, error) {
 	tw, err := m.client()
 	if err != nil {
 		return nil, err
 	}
+	var recommended, listed []settings.Collection
+	var recommendedErr, listedErr error
+	var wg sync.WaitGroup
+	// Without a login the request would wait for one.
+	if m.Login.State().LoggedIn() {
+		wg.Go(func() { recommended, recommendedErr = fetchRecommendedCollections(ctx, tw) })
+	}
+	wg.Go(func() { listed, listedErr = m.listedCollections.get(ctx, tw) })
+	wg.Wait()
+	if recommendedErr != nil {
+		m.logf("Recommended collections unavailable: %v", recommendedErr)
+	}
+	if listedErr != nil {
+		m.logf("Collections of the sitemap unavailable: %v", listedErr)
+	}
+	out := mergeCollections(recommended, listed)
+	if len(out) == 0 {
+		return nil, errors.Join(recommendedErr, listedErr)
+	}
+	return out, nil
+}
+
+// mergeCollections joins the lists. Only the first collection with a name is kept, as they couldn't be told apart.
+func mergeCollections(lists ...[]settings.Collection) []settings.Collection {
+	out := []settings.Collection{}
+	for _, c := range slices.Concat(lists...) {
+		if !slices.ContainsFunc(out, func(o settings.Collection) bool { return o.Slug == c.Slug || strings.EqualFold(o.Name, c.Name) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func fetchRecommendedCollections(ctx context.Context, tw *twitch.Client) ([]settings.Collection, error) {
 	responses, err := tw.GQL(ctx, twitch.RecommendedCollections)
 	if err != nil {
 		return nil, err

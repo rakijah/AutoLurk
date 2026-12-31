@@ -7,6 +7,7 @@
   import { errorText, get, send } from '../lib/api';
   import { searchCategories } from '../lib/categories';
   import { channelKey, channelLabel, lookUpChannel } from '../lib/channels';
+  import { listCollections, lookUpCollection } from '../lib/collections';
   import { formatDateTime, formatNumber } from '../lib/format';
   import { languageName, languages } from '../lib/languages';
   import { toast, toastError } from '../lib/toasts.svelte';
@@ -15,6 +16,7 @@
     BadgeChannel,
     Category,
     ChannelEntry,
+    Collection,
     IdleBadges,
     Notifications,
     PointsChannel,
@@ -49,6 +51,10 @@
   // Channels looked up while adding, until they are saved.
   const found = new Map<string, ChannelEntry>();
 
+  let collections = $state.raw<Collection[]>([]);
+  // Collections looked up while adding, until they are saved.
+  const foundCollections = new Map<string, Collection>();
+
   let followsDialog = $state<FollowsDialog>();
 
   let saving = Promise.resolve();
@@ -79,6 +85,17 @@
     untrack(() => {
       if (settings) reloadLists().catch(() => {});
     });
+  });
+
+  const idleEnabled = $derived(settings?.idleBadges.enabled ?? false);
+
+  $effect(() => {
+    if (!idleEnabled) return;
+    listCollections().then(
+      (list) => (collections = list),
+      // A link can still be added.
+      () => {},
+    );
   });
 
   async function reloadLists() {
@@ -210,6 +227,20 @@
     return language?.code ?? { error: `Twitch has no stream language "${typed}"` };
   }
 
+  const collection = (slug: string): Collection =>
+    settings?.idleBadges.collections.find((c) => c.slug === slug) ?? foundCollections.get(slug) ?? { slug, name: slug };
+
+  async function findCollection(typed: string): Promise<string | { error: string }> {
+    try {
+      const known = collections.find((c) => c.name.toLowerCase() === typed.toLowerCase());
+      const added = known ?? (await lookUpCollection(typed));
+      foundCollections.set(added.slug, added);
+      return added.slug;
+    } catch (e) {
+      return { error: errorText(e) };
+    }
+  }
+
   function cleanTag(typed: string) {
     const { tags } = settings!.idleBadges;
     const tag = typed.replace(/[#\s]/g, '');
@@ -260,7 +291,7 @@
   </label>
 {/snippet}
 
-{#snippet idleOption(key: 'enabled' | 'matchAllTags' | 'recommendedCategories', label: string, describedBy?: string)}
+{#snippet idleOption(key: 'enabled' | 'matchAllTags' | 'recommendedCategories' | 'recommendedCollections', label: string, describedBy?: string)}
   <label class="check">
     <input
       type="checkbox"
@@ -383,8 +414,8 @@
       </div>
       {@render idleOption('enabled', 'Mine channel badges while idle', 'idle-hint')}
       {#if idle.enabled}
-        {#if idle.categories.length === 0 && !idle.recommendedCategories}
-          <p class="small warn">Add a category or turn on recommended categories, or nothing is searched.</p>
+        {#if idle.categories.length === 0 && !idle.recommendedCategories && idle.collections.length === 0 && !idle.recommendedCollections}
+          <p class="small warn">Add a category or collection, or turn on the recommended ones, or nothing is searched.</p>
         {/if}
         <GameList
           embedded
@@ -400,6 +431,24 @@
             Searched from top to bottom. Categories in the blacklist are skipped.
           {/snippet}
           {@render idleOption('recommendedCategories', 'Also search the categories Twitch recommends to you')}
+        </GameList>
+        <GameList
+          embedded
+          title="Collections"
+          ordered
+          inputLabel="Collection name or link"
+          emptyText="No collections."
+          names={idle.collections.map((c) => c.slug)}
+          suggestions={collections.filter((s) => !idle.collections.some((c) => c.slug === s.slug))}
+          normalize={findCollection}
+          label={(slug) => collection(slug).name}
+          onchange={(slugs) => updateIdle({ collections: slugs.map(collection) })}
+        >
+          {#snippet hint()}
+            Groups of streams on Twitch across categories. Searched from top to bottom if no badge was found in the
+            categories. Streams in a category on the blacklist are skipped.
+          {/snippet}
+          {@render idleOption('recommendedCollections', 'Also search the collections Twitch recommends to you')}
         </GameList>
         <GameList
           embedded

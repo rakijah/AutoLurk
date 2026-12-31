@@ -782,6 +782,22 @@ func channelLogin(input string) string {
 	return text
 }
 
+// collectionSlug accepts the slug of a collection or a link to it. It returns "" for anything else.
+func collectionSlug(input string) string {
+	text := strings.TrimSpace(input)
+	if u, err := url.Parse(text); err == nil && u.IsAbs() {
+		switch strings.ToLower(u.Hostname()) {
+		case "twitch.tv", "www.twitch.tv", "m.twitch.tv":
+			rest, ok := strings.CutPrefix(u.Path, "/directory/collection/")
+			if !ok {
+				return ""
+			}
+			text = strings.Split(rest, "/")[0]
+		}
+	}
+	return settings.CollectionSlug(text)
+}
+
 // scheduleApply applies the game settings after a short delay, so that quick changes apply once.
 func (a *Account) scheduleApply() {
 	if a.applyTimer != nil {
@@ -952,6 +968,30 @@ func (a *Account) searchCategories(ctx context.Context, query string) ([]categor
 		out = append(out, categoryOf(c.Name, c.BoxArtURL))
 	}
 	return out, ""
+}
+
+// collections lists the known collections, the ones Twitch recommends to the account first.
+func (a *Account) collections(ctx context.Context) ([]settings.Collection, string) {
+	found, err := a.miner.Collections(ctx)
+	if err != nil {
+		return nil, twitchError(err)
+	}
+	return found, ""
+}
+
+func (a *Account) lookUpCollection(ctx context.Context, input string) (*settings.Collection, string) {
+	slug := collectionSlug(input)
+	if slug == "" {
+		return nil, "Pick a collection from the list or enter a link to it"
+	}
+	found, err := a.miner.LookUpCollection(ctx, slug)
+	if err != nil {
+		return nil, twitchError(err)
+	}
+	if found == nil {
+		return nil, "There is no Twitch collection named " + slug + ". Pick one from the list or enter a link to it"
+	}
+	return found, ""
 }
 
 // addPointsChannel puts a channel on the channel points list and returns an error message, or "" if it's on the list.
