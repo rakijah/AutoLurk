@@ -20,19 +20,22 @@ import (
 type fakeIdle struct {
 	t *testing.T
 	// Channel IDs per category.
-	live        map[string][]int64
-	campaigns   map[int64]model.OwnedCampaign
-	status      map[int64]string
-	minutes     int
-	repeats     int
-	progressErr error
-	blocked     map[string]bool
-	offline     bool
-	onStream    func()
-	recommended []string
-	failing     map[string]error
-	searched    []string
-	requests    int
+	live map[string][]int64
+	// Channel IDs per collection.
+	collections      map[string][]int64
+	campaigns        map[int64]model.OwnedCampaign
+	status           map[int64]string
+	minutes          int
+	repeats          int
+	progressErr      error
+	blocked          map[string]bool
+	offline          bool
+	onStream         func()
+	recommended      []string
+	recommendedSlugs []string
+	failing          map[string]error
+	searched         []string
+	requests         int
 }
 
 func (f *fakeIdle) users(_ context.Context, ids []int64) ([]model.UserData, error) {
@@ -52,6 +55,23 @@ func (f *fakeIdle) streams(_ context.Context, categories []string) ([]model.User
 			return nil, err
 		}
 		out = append(out, idleUsers(f.live[category]...)...)
+	}
+	return out, nil
+}
+
+func (f *fakeIdle) recommendedCollections(context.Context) ([]string, error) {
+	return f.recommendedSlugs, f.failing["recommended collections"]
+}
+
+func (f *fakeIdle) collectionStreams(_ context.Context, slugs []string) ([]model.UserData, error) {
+	f.requests++
+	f.searched = append(f.searched, slugs...)
+	var out []model.UserData
+	for _, slug := range slugs {
+		if err := f.failing[slug]; err != nil {
+			return nil, err
+		}
+		out = append(out, idleUsers(f.collections[slug]...)...)
 	}
 	return out, nil
 }

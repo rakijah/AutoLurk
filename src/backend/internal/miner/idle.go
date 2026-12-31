@@ -15,8 +15,10 @@ import (
 
 const (
 	// How many lists of streams are looked up at once.
-	idleStreamLists   = 20
-	idleCheckInterval = 30 * time.Second
+	idleStreamLists = 20
+	// A collection has more streams than the list of a category.
+	idleCollectionLists = 5
+	idleCheckInterval   = 30 * time.Second
 	// A channel opened outside AutoLurk is only noticed by its watch points, which arrive about every 5 minutes.
 	idleDelay = 6 * time.Minute
 	// How long to wait after a search without a result.
@@ -94,6 +96,9 @@ type idleSource interface {
 	// streams returns the live channels of the categories that match the settings, in the order of the categories and
 	// best first in each.
 	streams(ctx context.Context, categories []string) ([]model.UserData, error)
+	recommendedCollections(ctx context.Context) ([]string, error)
+	// collectionStreams is like streams for the slugs of collections.
+	collectionStreams(ctx context.Context, slugs []string) ([]model.UserData, error)
 	badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error)
 	progress(ctx context.Context, channelID int64) (channelProgressResponse, error)
 	playback(ctx context.Context, login string) (playbackToken, error)
@@ -527,7 +532,7 @@ func interleave(lists [][]model.UserData) []model.UserData {
 }
 
 // findIdleBadge returns a badge that was already started, or else the first one that can be earned in the order of
-// the categories. It returns nil if there is none. A failed lookup is only returned if no badge was found.
+// the categories and then the collections. It returns nil if there is none. A failed lookup is only returned if no badge was found.
 func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, error) {
 	started, failed := m.startedUsers(ctx, src)
 	if failed != nil && !isGQLError(failed) {
@@ -545,28 +550,44 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 	failed = cmp.Or(failed, err)
 	checked := map[twitch.Int]bool{}
 	listsPerCategory := len(idleStreamVars(m.Settings.IdleBadges, ""))
-	for _, part := range chunks(categories, idleStreamLists/listsPerCategory) {
-		found, err := src.streams(ctx, part)
-		if err != nil {
-			if !isGQLError(err) {
-				return nil, err
+	search := func(names []string, size int, streams func(context.Context, []string) ([]model.UserData, error)) (*idleBadge, error) {
+		for _, part := range chunks(names, size) {
+			found, err := streams(ctx, part)
+			if err != nil {
+				if !isGQLError(err) {
+					return nil, err
+				}
+				m.logf("Streams for idle badges unavailable in %s: %v", strings.Join(part, ", "), err)
+				failed = cmp.Or(failed, err)
+				continue
 			}
-			m.logf("Streams for idle badges unavailable in %s: %v", strings.Join(part, ", "), err)
+			var users []model.UserData
+			for _, u := range found {
+				if !checked[u.ID] {
+					checked[u.ID] = true
+					users = append(users, u)
+				}
+			}
+			badge, err := m.pickIdleBadge(ctx, src, users)
+			if badge != nil || err != nil && !isGQLError(err) {
+				return badge, err
+			}
 			failed = cmp.Or(failed, err)
-			continue
 		}
-		var users []model.UserData
-		for _, u := range found {
-			if !checked[u.ID] {
-				checked[u.ID] = true
-				users = append(users, u)
-			}
-		}
-		badge, err := m.pickIdleBadge(ctx, src, users)
-		if badge != nil || err != nil && !isGQLError(err) {
-			return badge, err
-		}
-		failed = cmp.Or(failed, err)
+		return nil, nil
+	}
+	badge, err = search(categories, idleStreamLists/listsPerCategory, src.streams)
+	if badge != nil || err != nil {
+		return badge, err
+	}
+	collections, err := m.idleCollections(ctx, src)
+	if err != nil && !isGQLError(err) {
+		return nil, err
+	}
+	failed = cmp.Or(failed, err)
+	badge, err = search(collections, idleCollectionLists, src.collectionStreams)
+	if badge != nil || err != nil {
+		return badge, err
 	}
 	return nil, failed
 }

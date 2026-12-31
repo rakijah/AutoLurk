@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,9 +70,10 @@ func TestSaveUsesCamelCase(t *testing.T) {
 
 func TestIdleBadgesNormalize(t *testing.T) {
 	b := IdleBadges{
-		Languages:  []string{"de", "EN", "xx", "DE", " zh_hk "},
-		Tags:       []string{"#Vtuber", "vtuber", " ", "Cozy Stream", "a", "b", "c", "d"},
-		Categories: []string{" Art ", "Just Chatting", "art", ""},
+		Languages:   []string{"de", "EN", "xx", "DE", " zh_hk "},
+		Tags:        []string{"#Vtuber", "vtuber", " ", "Cozy Stream", "a", "b", "c", "d"},
+		Categories:  []string{" Art ", "Just Chatting", "art", ""},
+		Collections: []Collection{{Slug: "VTuber", Name: "VTubers"}, {Slug: "vtuber"}, {Slug: "a/b", Name: "x"}, {Slug: "djs"}},
 	}
 	b.Normalize()
 	if got := strings.Join(b.Languages, ","); got != "DE,EN,ZH_HK" {
@@ -82,6 +84,13 @@ func TestIdleBadgesNormalize(t *testing.T) {
 	}
 	if got := strings.Join(b.Categories, ","); got != "Art,Just Chatting" {
 		t.Errorf("categories = %s", got)
+	}
+	if want := []Collection{{"vtuber", "VTubers"}, {"djs", "djs"}}; !slices.Equal(b.Collections, want) {
+		t.Errorf("collections = %v", b.Collections)
+	}
+	empty := IdleBadges{}
+	if empty.Normalize(); empty.Collections == nil {
+		t.Error("missing collections aren't an empty list")
 	}
 }
 
