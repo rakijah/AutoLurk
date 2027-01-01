@@ -405,76 +405,102 @@
 
     <section class="panel">
       {const idle = $derived(settings.idleBadges)}
-      <div class="with-help">
-        <h2>Idle channel badges</h2>
-        <HelpTip id="idle-hint" label="Idle channel badges">
-          Once there is no drop to mine, a live channel with a watch badge is searched and watched until its badge is
-          earned. Streaks and channel points are earned at the same time. After a start, a pause or a stream open outside
-          AutoLurk, the search waits 6 minutes.
-        </HelpTip>
+      <h2>Idle mining</h2>
+      <div class="group">
+        <div class="with-help">
+          <h3>Idle channel points</h3>
+          <HelpTip id="idle-points-hint" label="Idle channel points">
+            Points slots without a live channel from your channel points list are filled with live channels you follow, then
+            with channels Twitch recommends to you. Channels with the most points come first. Categories in the blacklist
+            are skipped. After a start or a pause, the search waits 6 minutes.
+          </HelpTip>
+        </div>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={settings.idlePoints}
+            aria-describedby="idle-points-hint"
+            onchange={(e) => update({ idlePoints: e.currentTarget.checked })}
+          />
+          Mine channel points while idle
+        </label>
       </div>
-      {@render idleOption('enabled', 'Mine channel badges while idle', 'idle-hint')}
-      {#if idle.enabled}
-        {#if idle.categories.length === 0 && !idle.recommendedCategories && idle.collections.length === 0 && !idle.recommendedCollections}
-          <p class="small warn">Add a category or collection, or turn on the recommended ones, or nothing is searched.</p>
+      <div class="group">
+        <div class="with-help">
+          <h3>Idle channel badges</h3>
+          <HelpTip id="idle-hint" label="Idle channel badges">
+            Once there is no drop to mine, a live channel with a watch badge is searched and watched until its badge is
+            earned. Streaks and channel points are earned at the same time. After a start, a pause or a stream open outside
+            AutoLurk, the search waits 6 minutes.
+          </HelpTip>
+        </div>
+        {@render idleOption('enabled', 'Mine channel badges while idle', 'idle-hint')}
+        {#if idle.enabled}
+          {#if idle.categories.length === 0 && !idle.recommendedCategories && idle.collections.length === 0 && !idle.recommendedCollections}
+            <p class="small warn">Add a category or collection, or turn on the recommended ones, or nothing is searched.</p>
+          {/if}
+          <GameList
+            embedded
+            heading="h4"
+            title="Categories"
+            ordered
+            names={idle.categories}
+            suggestions={games}
+            search={searchCategories}
+            normalize={(typed) => listed(idle.categories, typed) ?? typed}
+            onchange={(categories) => updateIdle({ categories })}
+          >
+            {#snippet hint()}
+              Searched from top to bottom. Categories in the blacklist are skipped.
+            {/snippet}
+            {@render idleOption('recommendedCategories', 'Also search the categories Twitch recommends to you')}
+          </GameList>
+          <GameList
+            embedded
+            heading="h4"
+            title="Collections"
+            ordered
+            inputLabel="Collection name or link"
+            emptyText="No collections."
+            names={idle.collections.map((c) => c.slug)}
+            suggestions={collections.filter((s) => !idle.collections.some((c) => c.slug === s.slug))}
+            normalize={findCollection}
+            label={(slug) => collection(slug).name}
+            onchange={(slugs) => updateIdle({ collections: slugs.map(collection) })}
+          >
+            {#snippet hint()}
+              Groups of streams on Twitch across categories. Searched from top to bottom if no badge was found in the
+              categories. Streams in a category on the blacklist are skipped.
+            {/snippet}
+            {@render idleOption('recommendedCollections', 'Also search the collections Twitch recommends to you')}
+          </GameList>
+          <GameList
+            embedded
+            heading="h4"
+            title="Languages"
+            inputLabel="Language"
+            emptyText="Any language."
+            names={idle.languages}
+            suggestions={languages.filter((l) => !idle.languages.includes(l.code))}
+            normalize={findLanguage}
+            label={languageName}
+            onchange={(languages) => updateIdle({ languages })}
+          />
+          <GameList
+            embedded
+            heading="h4"
+            title="Stream tags"
+            inputLabel="Tag"
+            emptyText="Any stream."
+            names={idle.tags}
+            search={searchTags}
+            normalize={cleanTag}
+            onchange={(tags) => updateIdle({ tags })}
+          >
+            {@render idleOption('matchAllTags', 'Only streams with all of these tags, instead of any')}
+          </GameList>
         {/if}
-        <GameList
-          embedded
-          title="Categories"
-          ordered
-          names={idle.categories}
-          suggestions={games}
-          search={searchCategories}
-          normalize={(typed) => listed(idle.categories, typed) ?? typed}
-          onchange={(categories) => updateIdle({ categories })}
-        >
-          {#snippet hint()}
-            Searched from top to bottom. Categories in the blacklist are skipped.
-          {/snippet}
-          {@render idleOption('recommendedCategories', 'Also search the categories Twitch recommends to you')}
-        </GameList>
-        <GameList
-          embedded
-          title="Collections"
-          ordered
-          inputLabel="Collection name or link"
-          emptyText="No collections."
-          names={idle.collections.map((c) => c.slug)}
-          suggestions={collections.filter((s) => !idle.collections.some((c) => c.slug === s.slug))}
-          normalize={findCollection}
-          label={(slug) => collection(slug).name}
-          onchange={(slugs) => updateIdle({ collections: slugs.map(collection) })}
-        >
-          {#snippet hint()}
-            Groups of streams on Twitch across categories. Searched from top to bottom if no badge was found in the
-            categories. Streams in a category on the blacklist are skipped.
-          {/snippet}
-          {@render idleOption('recommendedCollections', 'Also search the collections Twitch recommends to you')}
-        </GameList>
-        <GameList
-          embedded
-          title="Languages"
-          inputLabel="Language"
-          emptyText="Any language."
-          names={idle.languages}
-          suggestions={languages.filter((l) => !idle.languages.includes(l.code))}
-          normalize={findLanguage}
-          label={languageName}
-          onchange={(languages) => updateIdle({ languages })}
-        />
-        <GameList
-          embedded
-          title="Stream tags"
-          inputLabel="Tag"
-          emptyText="Any stream."
-          names={idle.tags}
-          search={searchTags}
-          normalize={cleanTag}
-          onchange={(tags) => updateIdle({ tags })}
-        >
-          {@render idleOption('matchAllTags', 'Only streams with all of these tags, instead of any')}
-        </GameList>
-      {/if}
+      </div>
     </section>
 
     {#if notifications}
@@ -615,6 +641,17 @@
   legend {
     padding: 0;
     margin-block-end: 0.25rem;
+  }
+
+  .group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .group + .group {
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--border);
   }
 
   .field,

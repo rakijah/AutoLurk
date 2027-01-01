@@ -27,6 +27,12 @@
   const inventoryRevision = $derived(status.inventoryRevision);
   const error = $derived(historyError || settingsError);
   const slots = $derived(watchSlots(status));
+  // Only the points search waits; otherwise the button is in the drop slot.
+  const timerSlot = $derived(
+    status.idlePointsTimer && !status.idleTimer
+      ? slots.points.findIndex(({ channel, outside }) => !channel && outside.length === 0)
+      : -1,
+  );
   // The skipped badge, shown until another one is watched or none was found.
   let skipped = $state.raw<{ channel: Channel; progress: Progress; hadFocus: boolean } | null>(null);
   let skipButton = $state<HTMLButtonElement>();
@@ -101,7 +107,7 @@
   }
 
   $effect(() => {
-    if (!status.idleTimer) skippingTimer = false;
+    if (!status.idleTimer && !status.idlePointsTimer) skippingTimer = false;
   });
 
   function endSkip() {
@@ -252,6 +258,12 @@
   {/if}
 {/snippet}
 
+{#snippet skipTimerButton()}
+  <button class="timer" aria-busy={skippingTimer} disabled={skippingTimer} onclick={skipTimer}>
+    {#if skippingTimer}<Spinner label="Skipping" />{:else}<SkipForward size={16} aria-hidden="true" />{/if}Skip idle timer
+  </button>
+{/snippet}
+
 <div class="grid">
   <section class={['panel slot wide', { outside: slots.dropOutside.length > 0 }]}>
     <h2>Drops</h2>
@@ -288,11 +300,7 @@
     {:else}
       <p class="muted">No drop is being mined</p>
     {/if}
-    {#if status.idleTimer}
-      <button class="timer" aria-busy={skippingTimer} disabled={skippingTimer} onclick={skipTimer}>
-        {#if skippingTimer}<Spinner label="Skipping" />{:else}<SkipForward size={16} aria-hidden="true" />{/if}Skip idle timer
-      </button>
-    {/if}
+    {#if status.idleTimer}{@render skipTimerButton()}{/if}
     {#if status.pinned && !(dropChannel?.reason === 'drop' && progress)}
       <!-- Pinned, but nothing of it is being mined yet. -->
       <div class="item">
@@ -361,6 +369,7 @@
       {:else if outside.length === 0}
         <p class="muted">No channel to watch</p>
       {/if}
+      {#if index === timerSlot}{@render skipTimerButton()}{/if}
     </section>
   {/each}
 

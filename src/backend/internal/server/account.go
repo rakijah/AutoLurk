@@ -451,6 +451,7 @@ func (a *Account) buildStatus() *statusDTO {
 		DropPausedOutside: m.DropPausedOutside(),
 		SearchingBadge:    m.SearchingIdleBadge(),
 		IdleTimer:         m.IdleTimerRunning(),
+		IdlePointsTimer:   m.IdlePointsTimerRunning(),
 		Websockets:        []websocketDTO{},
 		InventoryRevision: a.inventoryRev,
 		HistoryRevision:   a.historyRev,
@@ -573,6 +574,7 @@ func (a *Account) settingsResponse() settingsResponse {
 			FollowedBadges:      s.FollowedBadges,
 			PointsChannels:      []pointsChannelOptionsDTO{},
 			IdleBadges:          s.IdleBadges,
+			IdlePoints:          s.IdlePoints,
 		}
 		r = settingsResponse{Games: []categoryDTO{}, BadgeChannels: []badgeChannelDTO{}, PointsChannels: []pointsChannelDTO{}}
 		for _, c := range s.BadgeChannels {
@@ -680,6 +682,10 @@ func (a *Account) updateSettings(u settingsUpdate) string {
 				s.IdleBadges = idle
 				m.ApplyIdleSettings()
 			}
+		}
+		if u.IdlePoints != s.IdlePoints {
+			s.IdlePoints = u.IdlePoints
+			m.ApplyIdlePoints()
 		}
 		a.inventoryRev++
 		a.saveSettings()

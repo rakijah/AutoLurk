@@ -35,6 +35,7 @@ type statusDTO struct {
 	DropPausedOutside bool              `json:"dropPausedOutside"`
 	SearchingBadge    bool              `json:"searchingBadge"`
 	IdleTimer         bool              `json:"idleTimer"`
+	IdlePointsTimer   bool              `json:"idlePointsTimer"`
 	Websockets        []websocketDTO    `json:"websockets"`
 	InventoryRevision int               `json:"inventoryRevision"`
 	HistoryRevision   int               `json:"historyRevision"`
@@ -198,6 +199,7 @@ type settingsDTO struct {
 	FollowedBadges      bool                      `json:"followedBadges"`
 	PointsChannels      []pointsChannelOptionsDTO `json:"pointsChannels"`
 	IdleBadges          settings.IdleBadges       `json:"idleBadges"`
+	IdlePoints          bool                      `json:"idlePoints"`
 }
 
 // settingsUpdate is a settingsDTO as the page sends it; missing channel lists and idle badges keep the current ones.

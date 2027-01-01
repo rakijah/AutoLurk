@@ -164,6 +164,23 @@ func TestIdleBadgesSetting(t *testing.T) {
 	}
 }
 
+func TestIdlePointsSetting(t *testing.T) {
+	a, err := newAccount("a", t.TempDir(), nil, func() string { return "" }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		u := settingsUpdate{PriorityMode: settings.EndingSoonest, IdlePoints: enabled}
+		if message := a.updateSettings(u); message != "" {
+			t.Fatal(message)
+		}
+		stored, err := settings.Load(a.paths.settings())
+		if err != nil || stored.IdlePoints != enabled || a.settingsResponse().Settings.IdlePoints != enabled {
+			t.Errorf("idle points = %v, %v, want %v", stored.IdlePoints, err, enabled)
+		}
+	}
+}
+
 func TestSubBadgeState(t *testing.T) {
 	a, err := newAccount("a", t.TempDir(), nil, func() string { return "" }, slog.New(slog.DiscardHandler))
 	if err != nil {
