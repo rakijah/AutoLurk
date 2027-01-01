@@ -210,6 +210,15 @@ func (m *Miner) idleLoop(ctx context.Context) error {
 		}
 		m.idle.wake.reset()
 		m.pollWaitingBadges(ctx)
+		if err := m.checkIdlePoints(ctx); err != nil {
+			if canceled(ctx) {
+				return ctx.Err()
+			}
+			m.logf("Search for idle points failed: %v", err)
+			if len(m.idlePoints.channels) == 0 {
+				m.printIdlePointsResult(fmt.Sprintf("The search for a channel to earn points on failed, retrying in %.0f minutes", idleRetryInterval.Minutes()))
+			}
+		}
 		err = m.checkIdle(ctx)
 		if woken && !m.idle.wake.isSet {
 			m.idle.searchNow = false
@@ -468,10 +477,18 @@ func (m *Miner) IdleTimerRunning() bool {
 	return m.needsIdleBadge() && !m.idle.searchNow && (since.IsZero() || time.Since(since) < idleDelay)
 }
 
-// SkipIdleTimer searches for an idle badge right away. It returns false if the timer isn't running. Call it within Do.
+// SkipIdleTimer searches for an idle badge and channels for the points slots right away. It returns false if neither
+// search is waiting. Call it within Do.
 func (m *Miner) SkipIdleTimer() bool {
-	if !m.IdleTimerRunning() {
-		return false
+	badge, points := m.IdleTimerRunning(), m.IdlePointsTimerRunning()
+	if points {
+		m.idlePoints.waitingSince = time.Now().Add(-idleDelay)
+		m.idlePoints.nextSearch = time.Time{}
+		m.idlePoints.message = ""
+		m.idle.wake.set()
+	}
+	if !badge {
+		return points
 	}
 	m.idle.noOutsideSince = time.Now().Add(-idleDelay)
 	m.idle.nextSearch = time.Time{}

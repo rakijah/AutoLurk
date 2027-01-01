@@ -150,6 +150,7 @@ type sideNavData struct {
 							Node *struct {
 								model.UserData
 								Broadcaster *model.UserData `json:"broadcaster"`
+								Game        *model.GameData `json:"game"`
 							} `json:"node"`
 						} `json:"edges"`
 					} `json:"content"`
@@ -159,7 +160,44 @@ type sideNavData struct {
 	} `json:"sideNav"`
 }
 
-const followedSection = "provider-side-nav-followed-channels-1"
+const (
+	followedSection    = "provider-side-nav-followed-channels-1"
+	recommendedSection = "provider-side-nav-recommended-streams-1"
+)
+
+// sideNavStream is a live channel in the sidebar.
+type sideNavStream struct {
+	user model.UserData
+	game string
+}
+
+func (d sideNavData) liveFollowed() []sideNavStream { return d.streams(followedSection) }
+
+func (d sideNavData) recommended() []sideNavStream { return d.streams(recommendedSection) }
+
+// streams returns the live channels of a section.
+func (d sideNavData) streams(id string) []sideNavStream {
+	if d.SideNav == nil {
+		return nil
+	}
+	var out []sideNavStream
+	for _, section := range d.SideNav.Sections.Edges {
+		if section.Node.ID != id {
+			continue
+		}
+		for _, e := range section.Node.Content.Edges {
+			if e.Node == nil || e.Node.Broadcaster == nil {
+				continue
+			}
+			s := sideNavStream{user: *e.Node.Broadcaster}
+			if e.Node.Game != nil {
+				s.game = e.Node.Game.Name
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
 
 // followed returns the followed channels, live ones first. It returns false if the section is missing.
 func (d sideNavData) followed() ([]model.UserData, bool) {

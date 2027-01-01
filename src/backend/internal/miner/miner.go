@@ -149,6 +149,7 @@ type Miner struct {
 	subBadges           map[int64]time.Time
 	earnedBadges        map[string]bool
 	idle                idleState
+	idlePoints          idlePointsState
 	listedCollections   listedCollections
 	followed            []model.UserData
 	topicChannels       map[int64]bool
@@ -217,6 +218,8 @@ func New(s *settings.Settings, sessionPath string, cache *CampaignCache, log *sl
 	m.outside = newOutsideWatching()
 	m.idle.source = twitchIdle{m}
 	m.idle.skipped = map[int64]time.Time{}
+	m.idlePoints.source = twitchIdle{m}
+	m.idlePoints.skipped = map[int64]time.Time{}
 	m.Login.OnUpdate = func() {
 		m.lock()
 		defer m.mu.Unlock()
@@ -489,6 +492,7 @@ func (m *Miner) Pause() {
 	}
 	m.Settings.Paused = true
 	m.Print("Mining paused")
+	m.idlePoints.waitingSince = time.Time{}
 	m.stopWatching()
 	if pool := m.pool; pool != nil {
 		pool.Disconnect()
@@ -607,6 +611,7 @@ func (m *Miner) runOnce(ctx context.Context) error {
 	m.ownAvatarFetched = false
 	m.idle.noOutsideSince, m.idle.nextSearch, m.idle.waiting = time.Time{}, time.Time{}, nil
 	m.idle.searchNow = false
+	m.idlePoints.waitingSince, m.idlePoints.nextSearch, m.idlePoints.empty = time.Time{}, time.Time{}, 0
 	tw := twitch.NewClient(twitch.AndroidApp, m.Login, &twitch.SessionStore{Path: m.sessionPath}, m.printUnlocked)
 	m.tw = tw
 	m.topicChannels = map[int64]bool{}
@@ -773,7 +778,7 @@ func (m *Miner) step(ctx context.Context, fullCleanup *bool) (bool, error) {
 			m.Print(message)
 		}
 		m.noCampaignsMessage = message
-		if len(m.points.channels) > 0 || m.idle.badge != nil {
+		if len(m.points.channels) > 0 || m.idle.badge != nil || len(m.idlePoints.channels) > 0 {
 			m.next(ChannelSwitch)
 		} else {
 			m.next(Idle)

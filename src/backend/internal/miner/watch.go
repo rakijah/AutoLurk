@@ -222,8 +222,24 @@ func (m *Miner) chooseDrop(selected *model.Channel) *model.Channel {
 	return nil
 }
 
-// choosePoints fills the points slots with listed channels, those with a pending streak first.
+// choosePoints fills the points slots with listed channels, then with the ones found while idle.
 func (m *Miner) choosePoints() []Watched {
+	out := m.chooseListedPoints()
+	if !m.Settings.IdlePoints {
+		return out
+	}
+	slots := maxPointsSlots - m.outside.pointsCount()
+	for _, c := range m.idlePoints.channels {
+		ch := c.channel
+		if len(out) < slots && ch.Online() && !m.outside.takesPoints(ch.ID) && !m.isPointsListed(ch.ID) {
+			out = append(out, Watched{ch, ReasonPoints})
+		}
+	}
+	return out
+}
+
+// chooseListedPoints returns the listed channels for the points slots, those with a pending streak first.
+func (m *Miner) chooseListedPoints() []Watched {
 	// Twitch counts points on two channels at once, including those watched outside AutoLurk.
 	slots := maxPointsSlots - m.outside.pointsCount()
 	var out []Watched
@@ -305,6 +321,7 @@ func (m *Miner) watch(drop *model.Channel, reason WatchReason, points []Watched)
 	before := m.watchedText()
 	previous, previousReason := m.dropChannel, m.dropReason
 	m.dropChannel, m.dropReason, m.pointsSlots = drop, reason, points
+	m.keepIdlePoints()
 	m.watchingSet.set()
 	sameDrop := (drop == nil && previous == nil) || drop.Is(previous)
 	if !sameDrop || reason != previousReason {
@@ -377,6 +394,7 @@ func reasonText(reason WatchReason) string {
 
 func (m *Miner) stopWatching() {
 	m.pointsSlots = nil
+	m.keepIdlePoints()
 	m.stopDrop()
 }
 
@@ -473,7 +491,7 @@ func (m *Miner) watchLoop(ctx context.Context) error {
 		if m.expireOutside() || streakEnded {
 			m.requestSwitch()
 		}
-		if len(m.points.channels) > 0 && len(m.pointsSlots) > 0 && time.Since(m.lastPointsRefresh) >= pointsRefreshInterval {
+		if len(m.pointsSlots) > 0 && time.Since(m.lastPointsRefresh) >= pointsRefreshInterval {
 			m.lastPointsRefresh = time.Now()
 			if err := m.points.refresh(ctx); err != nil {
 				if canceled(ctx) {
