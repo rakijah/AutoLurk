@@ -145,7 +145,9 @@ func TestWebGzip(t *testing.T) {
 	if _, err := w.Write([]byte("sitemap")); err != nil {
 		t.Fatal(err)
 	}
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	for name, tt := range map[string]struct {
 		body   string
 		status int
