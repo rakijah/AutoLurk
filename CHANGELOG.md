@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+## [2.5.0] - 2027-01-01
+
 ### Added
 
 - "Mine channel points while idle" fills points slots that no channel on your list uses with live channels you follow, then with channels Twitch recommends to you
