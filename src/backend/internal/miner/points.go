@@ -18,7 +18,7 @@ const (
 	RaidReason      = "RAID"
 )
 
-// PointsEarned is channel points earned on a listed channel.
+// PointsEarned is channel points earned on a listed channel or one watched for points while idle.
 type PointsEarned struct {
 	ChannelID int64
 	Login     string
@@ -140,9 +140,9 @@ func (p *PointsChannel) onStreakEarned() {
 type channelPoints struct {
 	m        *Miner
 	balances map[int64]int
-	claims   map[int64]bool
+	claims   map[int64]*model.Channel
 	raidIDs  map[int64]string
-	raids    map[int64]bool
+	raids    map[int64]*model.Channel
 	channels []*PointsChannel
 	unknown  map[int64]bool
 	checked  map[int64]bool
@@ -154,9 +154,9 @@ func newChannelPoints(m *Miner) *channelPoints {
 	return &channelPoints{
 		m:        m,
 		balances: map[int64]int{},
-		claims:   map[int64]bool{},
+		claims:   map[int64]*model.Channel{},
 		raidIDs:  map[int64]string{},
-		raids:    map[int64]bool{},
+		raids:    map[int64]*model.Channel{},
 		unknown:  map[int64]bool{},
 		checked:  map[int64]bool{},
 		kept:     map[int64]int64{},
@@ -170,6 +170,14 @@ func (cp *channelPoints) get(id int64) *PointsChannel {
 		}
 	}
 	return nil
+}
+
+// earning returns the channel if it is listed or watched for points while idle.
+func (cp *channelPoints) earning(id int64) *model.Channel {
+	if p := cp.get(id); p != nil {
+		return p.Channel
+	}
+	return cp.m.idlePointsChannel(id)
 }
 
 func (cp *channelPoints) owner(ch *model.Channel) *PointsChannel {
@@ -499,7 +507,10 @@ func (cp *channelPoints) streamStarts(ctx context.Context) (map[int64]time.Time,
 type pointsContextData struct {
 	Community *struct {
 		Channel *struct {
-			ID   twitch.Int `json:"id"`
+			ID       twitch.Int `json:"id"`
+			Settings *struct {
+				IsEnabled bool `json:"isEnabled"`
+			} `json:"communityPointsSettings"`
 			Self *struct {
 				CommunityPoints *struct {
 					Balance        twitch.Int `json:"balance"`
@@ -512,6 +523,18 @@ type pointsContextData struct {
 	} `json:"community"`
 }
 
+// enabledBalance returns false if the channel has no channel points.
+func (d pointsContextData) enabledBalance() (channelID int64, balance int, ok bool) {
+	if d.Community == nil || d.Community.Channel == nil {
+		return 0, 0, false
+	}
+	ch := d.Community.Channel
+	if ch.Settings == nil || !ch.Settings.IsEnabled || ch.Self == nil || ch.Self.CommunityPoints == nil {
+		return 0, 0, false
+	}
+	return int64(ch.ID), int(ch.Self.CommunityPoints.Balance), true
+}
+
 func (cp *channelPoints) loadContext(ctx context.Context) error {
 	m := cp.m
 	// Claims only appear while a channel is live, so offline channels are only loaded once for their balance.
@@ -520,6 +543,9 @@ func (cp *channelPoints) loadContext(ctx context.Context) error {
 		if _, known := cp.balances[p.Channel.ID]; p.Channel.Online() || !known {
 			ops = append(ops, twitch.ChannelPointsContext.With(twitch.Vars{"channelLogin": p.Channel.Login}))
 		}
+	}
+	for _, c := range m.idlePoints.channels {
+		ops = append(ops, twitch.ChannelPointsContext.With(twitch.Vars{"channelLogin": c.channel.Login}))
 	}
 	if len(ops) == 0 {
 		return nil
@@ -547,14 +573,14 @@ func (cp *channelPoints) loadContext(ctx context.Context) error {
 				continue
 			}
 			ch := r.Community.Channel
-			p := cp.get(int64(ch.ID))
-			if p == nil || ch.Self == nil || ch.Self.CommunityPoints == nil {
+			known := cp.earning(int64(ch.ID))
+			if known == nil || ch.Self == nil || ch.Self.CommunityPoints == nil {
 				continue
 			}
 			context := ch.Self.CommunityPoints
-			cp.balances[p.Channel.ID] = int(context.Balance)
+			cp.balances[known.ID] = int(context.Balance)
 			if context.AvailableClaim != nil {
-				if err := cp.claim(ctx, p.Channel.ID, context.AvailableClaim.ID); err != nil {
+				if err := cp.claim(ctx, known.ID, context.AvailableClaim.ID); err != nil {
 					return err
 				}
 			}
@@ -565,7 +591,8 @@ func (cp *channelPoints) loadContext(ctx context.Context) error {
 
 func (cp *channelPoints) claim(ctx context.Context, channelID int64, claimID string) error {
 	m := cp.m
-	if claimID == "" || cp.get(channelID) == nil || !m.Settings.PointsOptions(channelID).Points {
+	ch := cp.earning(channelID)
+	if claimID == "" || ch == nil || !m.Settings.PointsOptions(channelID).Points {
 		return nil
 	}
 	_, err := m.gql1(ctx, twitch.ClaimCommunityPoints.With(twitch.Vars{
@@ -578,7 +605,7 @@ func (cp *channelPoints) claim(ctx context.Context, channelID int64, claimID str
 		}
 		return err
 	}
-	cp.claims[channelID] = true
+	cp.claims[channelID] = ch
 	return nil
 }
 
@@ -598,8 +625,8 @@ func (cp *channelPoints) joinRaid(ctx context.Context, channelID int64, message 
 		return nil
 	}
 	raidID := msg.Raid.ID
-	p := cp.get(channelID)
-	if raidID == "" || p == nil || !m.Settings.PointsOptions(p.Channel.ID).Points || cp.raidIDs[channelID] == raidID {
+	ch := cp.earning(channelID)
+	if raidID == "" || ch == nil || !m.Settings.PointsOptions(channelID).Points || cp.raidIDs[channelID] == raidID {
 		return nil
 	}
 	cp.raidIDs[channelID] = raidID
@@ -610,12 +637,12 @@ func (cp *channelPoints) joinRaid(ctx context.Context, channelID int64, message 
 		}
 		return err
 	}
-	cp.raids[channelID] = true
+	cp.raids[channelID] = ch
 	target := msg.Raid.TargetLogin
 	if msg.Raid.TargetDisplayName != nil {
 		target = *msg.Raid.TargetDisplayName
 	}
-	m.printf("Joining raid from %s to %s", p.Channel.Name(), target)
+	m.printf("Joining raid from %s to %s", ch.Name(), target)
 	return nil
 }
 
@@ -661,13 +688,14 @@ func (cp *channelPoints) process(ctx context.Context, message jsontext.Value, wa
 			cp.onStreakTransition(p, before)
 			m.requestSwitch()
 		}
-		bonus := false
-		if reason == ClaimReason && cp.claims[channelID] {
+		var bonus *model.Channel
+		switch reason {
+		case ClaimReason:
+			bonus = cp.claims[channelID]
 			delete(cp.claims, channelID)
-			bonus = true
-		} else if reason == RaidReason && cp.raids[channelID] {
+		case RaidReason:
+			bonus = cp.raids[channelID]
 			delete(cp.raids, channelID)
-			bonus = true
 		}
 		watchedChannel := watched(channelID)
 		if watchedChannel == nil && reason == WatchReasonCode {
@@ -679,10 +707,13 @@ func (cp *channelPoints) process(ctx context.Context, message jsontext.Value, wa
 				return err
 			}
 		}
-		earnedHere := watchedChannel != nil || bonus || (reason == StreakReason && p != nil && !m.outside.takesPoints(channelID))
+		earnedHere := watchedChannel != nil || bonus != nil || (reason == StreakReason && p != nil && !m.outside.takesPoints(channelID))
 		ch := watchedChannel
 		if ch == nil && p != nil {
 			ch = p.Channel
+		}
+		if ch == nil {
+			ch = bonus
 		}
 		if !earnedHere || ch == nil {
 			return nil
@@ -696,7 +727,7 @@ func (cp *channelPoints) process(ctx context.Context, message jsontext.Value, wa
 		case RaidReason:
 			m.printf("Raid bonus on %s: +%d channel points", ch.Name(), amount)
 		}
-		if p != nil && m.hooks.PointsEarned != nil {
+		if (cp.earning(channelID) != nil || bonus != nil) && m.hooks.PointsEarned != nil {
 			m.hooks.PointsEarned(PointsEarned{ChannelID: channelID, Login: ch.Login, Name: ch.Name(), Points: amount, Reason: reason})
 		}
 	case "claim-available":

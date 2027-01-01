@@ -179,7 +179,7 @@ var (
 
 	SideNav = raw("SideNavChannels",
 		"query SideNavChannels($input: SideNavInput!) { sideNav(input: $input) { sections { edges { node { id content { edges { node { "+
-			"... on Stream { broadcaster { id login displayName profileImageURL(width: 70) } } "+
+			"... on Stream { game { id name } broadcaster { id login displayName profileImageURL(width: 70) } } "+
 			"... on User { id login displayName profileImageURL(width: 70) } } } } } } } } }").
 		With(Vars{"input": Vars{"followSortOrder": "RECS", "recommendationContext": Vars{"platform": "web"}}})
 

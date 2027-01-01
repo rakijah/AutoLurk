@@ -6,8 +6,13 @@ All notable changes to this project are documented here. The format is based on 
 
 ### Added
 
+- "Mine channel points while idle" fills points slots that no channel on your list uses with live channels you follow, then with channels Twitch recommends to you
 - Idle channel badges can also be searched in Twitch collections, such as VTubers or Horror Games, if none was found in the categories. Add your own collections or use the ones Twitch recommends to you
 - Stream tags for idle channel badges are suggested while typing
+
+### Changed
+
+- The settings for idle channel badges are now in the "Idle mining" section
 
 ### Fixed
 

@@ -88,6 +88,8 @@ export interface Status {
   searchingBadge: boolean;
   /** The search for an idle badge is still waiting. */
   idleTimer: boolean;
+  /** The search for channels to fill the points slots is still waiting. */
+  idlePointsTimer: boolean;
   websockets: { number: number; status: string; topics: number }[];
   inventoryRevision: number;
   historyRevision: number;
@@ -173,6 +175,8 @@ export interface Settings {
   followedBadges: boolean;
   pointsChannels: PointsChannelOptions[];
   idleBadges: IdleBadges;
+  /** Fill free points slots with followed and recommended channels. */
+  idlePoints: boolean;
 }
 
 export interface IdleBadges {

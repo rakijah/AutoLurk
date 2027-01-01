@@ -20,6 +20,7 @@
     inputLabel = 'Category name',
     emptyText = 'No categories.',
     embedded = false,
+    heading = embedded ? 'h3' : 'h2',
     normalize = (typed) => typed,
     label = (name) => name,
     notify = false,
@@ -41,6 +42,7 @@
     emptyText?: string;
     /** Renders as a subsection of another panel. */
     embedded?: boolean;
+    heading?: 'h2' | 'h3' | 'h4';
     /** Returns the name to add, or an error message for invalid input. */
     normalize?: (typed: string) => string | { error: string } | Promise<string | { error: string }>;
     label?: (name: string) => string;
@@ -196,7 +198,7 @@
 <svelte:element this={embedded ? 'div' : 'section'} class={embedded ? 'list' : 'panel'}>
   <div class="row spread">
     <div class="with-help">
-      <svelte:element this={embedded ? 'h3' : 'h2'}>{title}</svelte:element>
+      <svelte:element this={heading}>{title}</svelte:element>
       {#if hint}<HelpTip id="{id}-hint" label={title}>{@render hint()}</HelpTip>{/if}
     </div>
     {@render actions?.()}

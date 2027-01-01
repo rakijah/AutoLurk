@@ -55,6 +55,8 @@ type Settings struct {
 	// aren't watched while idle.
 	SeenBadges []SeenBadge `json:"seenBadges"`
 	IdleBadges IdleBadges  `json:"idleBadges"`
+	// Fill free points slots with followed and recommended channels.
+	IdlePoints bool `json:"idlePoints"`
 	// Badges that were started while idle, to continue them later.
 	StartedBadges []StartedBadge `json:"startedBadges"`
 }

@@ -832,6 +832,11 @@ func (m *Miner) syncChannelTopics() {
 			raids[p.Channel.ID] = true
 		}
 	}
+	for _, c := range m.idlePoints.channels {
+		if c.channel.Online() {
+			raids[c.channel.ID] = true
+		}
+	}
 	removed, added = nil, nil
 	for id := range m.raidChannels {
 		if !raids[id] {
@@ -870,6 +875,9 @@ func (m *Miner) trackedChannels(channelID int64) []*model.Channel {
 	}
 	if b := m.idle.badge; b != nil && b.channel.ID == channelID {
 		out = append(out, b.channel)
+	}
+	if ch := m.idlePointsChannel(channelID); ch != nil {
+		out = append(out, ch)
 	}
 	return out
 }
@@ -923,6 +931,13 @@ func (m *Miner) onChannelUpdate(ch *model.Channel, before, after *model.LiveStre
 			m.syncChannelTopics()
 			m.requestSwitch()
 		} else if watched && after == nil {
+			m.requestSwitch()
+		}
+		return
+	}
+	if m.idlePointsChannel(ch.ID) == ch {
+		if after == nil {
+			m.logf("%s goes OFFLINE", ch.Name())
 			m.requestSwitch()
 		}
 		return
