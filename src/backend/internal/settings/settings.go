@@ -2,7 +2,9 @@
 package settings
 
 import (
+	"cmp"
 	"encoding/json/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -90,6 +92,27 @@ type IdleBadges struct {
 	Categories []string `json:"categories"`
 	// Also search the categories Twitch recommends to the account.
 	RecommendedCategories bool `json:"recommendedCategories"`
+	// In the order they are searched, after the categories.
+	Collections []Collection `json:"collections"`
+	// Also search the collections Twitch recommends to the account.
+	RecommendedCollections bool `json:"recommendedCollections"`
+}
+
+// Collection is a group of streams on Twitch across categories, like twitch.tv/directory/collection/vtuber.
+type Collection struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+var slugRegex = regexp.MustCompile(`^[a-z0-9_-]{1,100}$`)
+
+// CollectionSlug returns the slug as Twitch expects it, or "" if it can't be one.
+func CollectionSlug(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if !slugRegex.MatchString(s) {
+		return ""
+	}
+	return s
 }
 
 // Normalize removes what Twitch wouldn't accept, empty entries and duplicates.
@@ -100,20 +123,33 @@ func (b *IdleBadges) Normalize() {
 		}
 		return ""
 	})
-	b.Tags = cleaned(b.Tags, func(t string) string {
-		return strings.Map(func(r rune) rune {
-			if r == '#' || unicode.IsSpace(r) {
-				return -1
-			}
-			return r
-		}, t)
-	})
+	b.Tags = cleaned(b.Tags, CleanTag)
 	b.Tags = b.Tags[:min(len(b.Tags), MaxIdleTags)]
 	b.Categories = cleaned(b.Categories, strings.TrimSpace)
+	collections := []Collection{}
+	for _, c := range b.Collections {
+		c.Slug = CollectionSlug(c.Slug)
+		c.Name = cmp.Or(strings.TrimSpace(c.Name), c.Slug)
+		if c.Slug != "" && !slices.ContainsFunc(collections, func(o Collection) bool { return o.Slug == c.Slug }) {
+			collections = append(collections, c)
+		}
+	}
+	b.Collections = collections
+}
+
+// CleanTag removes the characters a stream tag can't have.
+func CleanTag(tag string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '#' || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, tag)
 }
 
 func (b IdleBadges) Equal(o IdleBadges) bool {
 	return b.Enabled == o.Enabled && b.MatchAllTags == o.MatchAllTags && b.RecommendedCategories == o.RecommendedCategories &&
+		b.RecommendedCollections == o.RecommendedCollections && slices.Equal(b.Collections, o.Collections) &&
 		slices.Equal(b.Languages, o.Languages) && slices.Equal(b.Tags, o.Tags) && slices.Equal(b.Categories, o.Categories)
 }
 

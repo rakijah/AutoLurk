@@ -184,6 +184,14 @@ export interface IdleBadges {
   matchAllTags: boolean;
   categories: string[];
   recommendedCategories: boolean;
+  collections: Collection[];
+  recommendedCollections: boolean;
+}
+
+/** A group of streams on Twitch across categories. */
+export interface Collection {
+  slug: string;
+  name: string;
 }
 
 /** A Twitch channel by ID, with what Twitch reported last. */

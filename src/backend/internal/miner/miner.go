@@ -149,6 +149,7 @@ type Miner struct {
 	subBadges           map[int64]time.Time
 	earnedBadges        map[string]bool
 	idle                idleState
+	listedCollections   listedCollections
 	followed            []model.UserData
 	topicChannels       map[int64]bool
 	raidChannels        map[int64]bool

@@ -274,28 +274,72 @@ func (m *Miner) SearchCategories(ctx context.Context, query string) ([]Category,
 	if err != nil {
 		return nil, err
 	}
-	op := twitch.SearchCategories.With(twitch.Vars{"query": query})
+	data, err := search(ctx, tw, twitch.SearchCategories.With(twitch.Vars{"query": query}),
+		func(d searchCategoriesData) bool { return d.Search != nil && d.Search.Edges != nil })
+	if err != nil {
+		return nil, err
+	}
+	out := []Category{}
+	for _, e := range data.Search.Edges {
+		if e.Node != nil {
+			out = append(out, Category{Name: model.NewGame(*e.Node).Name, BoxArtURL: e.Node.BoxArtURL})
+		}
+	}
+	return out, nil
+}
+
+type searchTagsData struct {
+	Search *struct {
+		Edges []struct {
+			Node *struct {
+				Name string `json:"tagName"`
+			} `json:"node"`
+		} `json:"edges"`
+	} `json:"searchFreeformTags"`
+}
+
+func (d searchTagsData) names() []string {
+	out := []string{}
+	for _, e := range d.Search.Edges {
+		if e.Node != nil && e.Node.Name != "" {
+			out = append(out, e.Node.Name)
+		}
+	}
+	return out
+}
+
+// SearchTags looks up the stream tags matching a search. Call it without the lock.
+func (m *Miner) SearchTags(ctx context.Context, query string) ([]string, error) {
+	tw, err := m.client()
+	if err != nil {
+		return nil, err
+	}
+	data, err := search(ctx, tw, twitch.SearchTags.With(twitch.Vars{"query": query}),
+		func(d searchTagsData) bool { return d.Search != nil && d.Search.Edges != nil })
+	if err != nil {
+		return nil, err
+	}
+	return data.names(), nil
+}
+
+// search sends a search without the login. valid reports whether the answer has a result list, which may be empty.
+func search[T any](ctx context.Context, tw *twitch.Client, op twitch.Op, valid func(T) bool) (T, error) {
+	var none T
 	// Twitch sometimes answers with empty data; a second try usually works.
 	for attempt := 1; ; attempt++ {
 		responses, err := tw.AnonymousGQL(ctx, op)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		var raw string
 		if len(responses) > 0 {
 			raw = string(responses[0])
-			if data, ok := twitch.Data[searchCategoriesData](responses[0]); ok && data.Search != nil && data.Search.Edges != nil {
-				out := []Category{}
-				for _, e := range data.Search.Edges {
-					if e.Node != nil {
-						out = append(out, Category{Name: model.NewGame(*e.Node).Name, BoxArtURL: e.Node.BoxArtURL})
-					}
-				}
-				return out, nil
+			if data, ok := twitch.Data[T](responses[0]); ok && valid(data) {
+				return data, nil
 			}
 		}
 		if attempt == 2 {
-			return nil, &twitch.GQLError{Message: fmt.Sprintf("Category search failed: %s", raw)}
+			return none, &twitch.GQLError{Message: fmt.Sprintf("%s failed: %s", op.Name, raw)}
 		}
 	}
 }

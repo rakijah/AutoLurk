@@ -3,6 +3,7 @@ package twitch
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"encoding/json/jsontext"
@@ -266,6 +267,39 @@ func (c *Client) WebFind(ctx context.Context, rawURL string, re *regexp.Regexp) 
 			return nil, err
 		}
 	}
+}
+
+// WebGzip reads a gzip file as the web site requests it, without the login. It fails if there are more than limit bytes
+// in it.
+func (c *Client) WebGzip(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
+	defer cancel()
+	req, err := c.anonRequest(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	// Otherwise the transport may unpack the file already.
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.anon.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("%s answered %d", rawURL, resp.StatusCode)
+	}
+	file, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", rawURL, err)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", rawURL, err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s is too large", rawURL)
+	}
+	return data, nil
 }
 
 // WebPostForm posts a form as the web site does, without the login.
