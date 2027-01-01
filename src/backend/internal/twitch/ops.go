@@ -159,6 +159,11 @@ var (
 	WatchStreaks = raw("WatchStreaks",
 		"query WatchStreaks { batchGetWatchStreaks(filter: ALL) { channel { id } value achievedAt } }")
 
+	// SendEvents reports what the player did. Twitch answers 204 but ignores the events if repository or encoding is missing.
+	SendEvents = raw("SendEvents",
+		"mutation SendEvents($input: SendSpadeEventsInput!) { sendSpadeEvents(input: $input) { statusCode } }").
+		With(Vars{"input": Vars{"repository": "twilight", "encoding": "GZIP_B64"}})
+
 	StreamStarts = raw("StreamStarts",
 		"query StreamStarts($ids: [ID!]) { users(ids: $ids) { id stream { id createdAt } } }")
 

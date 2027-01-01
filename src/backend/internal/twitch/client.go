@@ -16,10 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
-	"net/url"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -228,47 +225,6 @@ func (c *Client) anonRequest(ctx context.Context, method, rawURL string, body io
 	return req, nil
 }
 
-// WebFind reads a page as the web site requests it, without the login, until re matches.
-// It returns the submatches, or nil if the page doesn't match.
-func (c *Client) WebFind(ctx context.Context, rawURL string, re *regexp.Regexp) ([]string, error) {
-	const overlap = 1024
-	ctx, cancel := context.WithTimeout(ctx, RequestTimeout)
-	defer cancel()
-	req, err := c.anonRequest(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.anon.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, fmt.Errorf("%s answered %d", rawURL, resp.StatusCode)
-	}
-	buf := make([]byte, 16384)
-	var text []byte
-	for {
-		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			text = append(text[max(0, len(text)-overlap):], buf[:n]...)
-			if m := re.FindSubmatch(text); m != nil {
-				out := make([]string, len(m))
-				for i, s := range m {
-					out[i] = string(s)
-				}
-				return out, nil
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-}
-
 // WebGzip reads a gzip file as the web site requests it, without the login. It fails if there are more than limit bytes
 // in it.
 func (c *Client) WebGzip(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
@@ -300,22 +256,6 @@ func (c *Client) WebGzip(ctx context.Context, rawURL string, limit int64) ([]byt
 		return nil, fmt.Errorf("%s is too large", rawURL)
 	}
 	return data, nil
-}
-
-// WebPostForm posts a form as the web site does, without the login.
-func (c *Client) WebPostForm(ctx context.Context, rawURL string, form url.Values) (int, error) {
-	req, err := c.anonRequest(ctx, http.MethodPost, rawURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := c.anon.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	resp.Body.Close()
-	return resp.StatusCode, nil
 }
 
 func (c *Client) acquire(ctx context.Context) (func(), error) {

@@ -381,10 +381,14 @@ func (m *Miner) sendMinuteWatched(ctx context.Context, ch *model.Channel) (bool,
 	if time.Since(ch.LastMinuteWatched) < minuteWatchedInterval {
 		return true, nil
 	}
+	watched := twitch.WatchedStream{ChannelID: ch.ID, Login: ch.Login, BroadcastID: stream.BroadcastID}
+	if stream.Game != nil {
+		watched.GameID, watched.Game = stream.Game.ID, stream.Game.Name
+	}
 	tw := m.tw
 	var sent bool
 	err := m.unlocked(ctx, func() (err error) {
-		sent, err = m.reportMinute(tw, ctx, ch.ID, ch.Login, stream.BroadcastID)
+		sent, err = m.reportMinute(tw, ctx, watched)
 		return err
 	})
 	switch {
