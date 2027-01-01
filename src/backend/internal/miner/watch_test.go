@@ -169,9 +169,9 @@ func signalTest(t *testing.T, refuse map[string]bool, f func(m *Miner, sent *sig
 	defer srv.Close()
 	m.tw = twitch.NewClient(twitch.AndroidApp, twitch.NewLogin(), &twitch.SessionStore{}, func(string) {})
 	defer m.tw.Close()
-	m.reportMinute = func(_ *twitch.Client, _ context.Context, _ int64, login string, _ int64) (bool, error) {
-		m.Do(func() { sent.minute[login]++ })
-		return !refuse[login], nil
+	m.reportMinute = func(_ *twitch.Client, _ context.Context, s twitch.WatchedStream) (bool, error) {
+		m.Do(func() { sent.minute[s.Login]++ })
+		return !refuse[s.Login], nil
 	}
 	m.lastPointsRefresh = time.Now()
 	m.lastRewardPoll = time.Now()
@@ -271,7 +271,7 @@ func TestEndedSlotKeepsTheOthers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				m := newTestMiner(t)
-				m.reportMinute = func(*twitch.Client, context.Context, int64, string, int64) (bool, error) { return true, nil }
+				m.reportMinute = func(*twitch.Client, context.Context, twitch.WatchedStream) (bool, error) { return true, nil }
 				tw := twitch.NewClient(twitch.AndroidApp, twitch.NewLogin(), &twitch.SessionStore{}, func(string) {})
 				defer tw.Close()
 				closed := httptest.NewServer(nil)

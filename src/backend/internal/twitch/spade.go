@@ -1,25 +1,23 @@
 package twitch
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
-	"errors"
 	"net/http"
-	"net/url"
-	"regexp"
 	"strconv"
-	"sync"
 )
 
-var (
-	settingsRegex = regexp.MustCompile(`https://(?:static\.twitchcdn\.net|assets\.twitch\.tv)/config/settings\.[^"']*?\.js`)
-	spadeRegex    = regexp.MustCompile(`"spade_url":"(.*?)"`)
-
-	// The spade URL is the same for every account and channel, so all accounts share it.
-	spadeMu  sync.Mutex
-	spadeURL string
-)
+// WatchedStream is the stream a minute-watched event is about.
+type WatchedStream struct {
+	ChannelID   int64
+	Login       string
+	BroadcastID int64
+	GameID      int64
+	Game        string
+}
 
 type minuteWatched struct {
 	Event      string             `json:"event"`
@@ -31,69 +29,62 @@ type minuteWatchedProps struct {
 	BroadcastID string `json:"broadcast_id"`
 	Player      string `json:"player"`
 	UserID      int64  `json:"user_id"`
+	LoggedIn    bool   `json:"logged_in"`
 	Live        bool   `json:"live"`
 	Channel     string `json:"channel"`
+	Game        string `json:"game,omitempty"`
+	GameID      string `json:"game_id,omitempty"`
 }
 
-// SendMinuteWatched sends the player's "minute-watched" event, which earns channel points.
-func (c *Client) SendMinuteWatched(ctx context.Context, channelID int64, login string, broadcastID int64) (bool, error) {
-	target, err := c.spadeURL(ctx, login)
-	if err != nil {
-		return false, err
-	}
-	payload, err := json.Marshal([]minuteWatched{{
-		Event: "minute-watched",
-		Properties: minuteWatchedProps{
-			ChannelID:   strconv.FormatInt(channelID, 10),
-			BroadcastID: strconv.FormatInt(broadcastID, 10),
-			Player:      "site",
-			UserID:      c.Auth.UserID(),
-			Live:        true,
-			Channel:     login,
-		},
-	}})
-	if err != nil {
-		return false, err
-	}
-	status, err := c.WebPostForm(ctx, target, url.Values{"data": {base64.StdEncoding.EncodeToString(payload)}})
-	if err != nil {
-		return false, err
-	}
-	if status == http.StatusNoContent {
-		return true, nil
-	}
-	spadeMu.Lock()
-	if spadeURL == target {
-		spadeURL = ""
-	}
-	spadeMu.Unlock()
-	return false, nil
+type sendEventsData struct {
+	SendSpadeEvents *struct {
+		StatusCode int `json:"statusCode"`
+	} `json:"sendSpadeEvents"`
 }
 
-func (c *Client) spadeURL(ctx context.Context, login string) (string, error) {
-	spadeMu.Lock()
-	defer spadeMu.Unlock()
-	if spadeURL != "" {
-		return spadeURL, nil
+// SendMinuteWatched sends the player's "minute-watched" event, which earns channel points and watch streaks. It returns
+// false if Twitch refused it. Twitch also accepts events that earn nothing.
+func (c *Client) SendMinuteWatched(ctx context.Context, s WatchedStream) (bool, error) {
+	// The event needs the user ID of the login.
+	if err := c.Auth.Validate(ctx); err != nil {
+		return false, err
 	}
-	settings, err := c.WebFind(ctx, "https://www.twitch.tv/"+url.PathEscape(login), settingsRegex)
+	props := minuteWatchedProps{
+		ChannelID:   strconv.FormatInt(s.ChannelID, 10),
+		BroadcastID: strconv.FormatInt(s.BroadcastID, 10),
+		Player:      "site",
+		UserID:      c.Auth.UserID(),
+		LoggedIn:    true,
+		Live:        true,
+		Channel:     s.Login,
+	}
+	if s.GameID != 0 {
+		props.Game, props.GameID = s.Game, strconv.FormatInt(s.GameID, 10)
+	}
+	data, err := encodeEvents([]minuteWatched{{Event: "minute-watched", Properties: props}})
 	if err != nil {
+		return false, err
+	}
+	answers, err := c.GQL(ctx, SendEvents.With(Vars{"input": Vars{"data": data}}))
+	if err != nil {
+		return false, err
+	}
+	if len(answers) == 0 {
+		return false, nil
+	}
+	answer, _ := Decode[sendEventsData](answers[0])
+	return answer.SendSpadeEvents != nil && answer.SendSpadeEvents.StatusCode == http.StatusNoContent, nil
+}
+
+// encodeEvents returns the events as base64 of gzipped JSON.
+func encodeEvents(events any) (string, error) {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if err := json.MarshalWrite(w, events); err != nil {
 		return "", err
 	}
-	if settings == nil {
-		return "", errors.New("twitch settings script not found")
-	}
-	spade, err := c.WebFind(ctx, settings[0], spadeRegex)
-	if err != nil {
+	if err := w.Close(); err != nil {
 		return "", err
 	}
-	if spade == nil {
-		return "", errors.New("twitch spade URL not found")
-	}
-	u, err := url.Parse(spade[1])
-	if err != nil || !u.IsAbs() {
-		return "", errors.New("twitch spade URL not found")
-	}
-	spadeURL = u.String()
-	return spadeURL, nil
+	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
 }

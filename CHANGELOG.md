@@ -9,6 +9,10 @@ All notable changes to this project are documented here. The format is based on 
 - Idle channel badges can also be searched in Twitch collections, such as VTubers or Horror Games, if none was found in the categories. Add your own collections or use the ones Twitch recommends to you
 - Stream tags for idle channel badges are suggested while typing
 
+### Fixed
+
+- Watch streaks and channel points could stay at 0 although a channel was watched. Watched minutes are now reported the way the Twitch website does it
+
 ## [2.4.0] - 2026-12-28
 
 ### Added

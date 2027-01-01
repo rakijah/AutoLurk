@@ -111,7 +111,7 @@ type Miner struct {
 	ctx context.Context
 	tw  *twitch.Client
 	// reportMinute is replaced in tests.
-	reportMinute func(tw *twitch.Client, ctx context.Context, channelID int64, login string, broadcastID int64) (bool, error)
+	reportMinute func(tw *twitch.Client, ctx context.Context, s twitch.WatchedStream) (bool, error)
 	pool         *pubsub.Pool
 	runCancel    context.CancelFunc
 	maintCancel  context.CancelFunc
