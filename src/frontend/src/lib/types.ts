@@ -186,6 +186,8 @@ export interface IdleBadges {
   tags: string[];
   /** Streams need all tags instead of any of them. */
   matchAllTags: boolean;
+  /** Streams with any of these tags are skipped. */
+  excludedTags: string[];
   categories: string[];
   recommendedCategories: boolean;
   collections: Collection[];
