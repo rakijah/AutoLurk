@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format is based on 
 
 ## [Unreleased]
 
+### Added
+
+- A stream tag blacklist for idle channel badges. Streams with any of its tags are skipped, and a badge found while idle is canceled if its stream has one
+
 ## [2.5.0] - 2027-01-01
 
 ### Added
