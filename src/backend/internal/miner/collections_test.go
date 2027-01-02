@@ -73,11 +73,15 @@ func TestCollectionStreamFilters(t *testing.T) {
 		exclude []string
 		want    []int64
 	}{
-		"no filter": {want: []int64{1, 2, 3}},
-		"language":  {idle: settings.IdleBadges{Languages: []string{"EN", "FR"}}, want: []int64{1}},
-		"any tag":   {idle: settings.IdleBadges{Tags: []string{"Vtuber", "cozy"}}, want: []int64{1, 2}},
-		"all tags":  {idle: settings.IdleBadges{Tags: []string{"Vtuber", "cozy"}, MatchAllTags: true}, want: []int64{1}},
-		"other tag": {idle: settings.IdleBadges{Tags: []string{"x"}}},
+		"no filter":    {want: []int64{1, 2, 3}},
+		"language":     {idle: settings.IdleBadges{Languages: []string{"EN", "FR"}}, want: []int64{1}},
+		"any tag":      {idle: settings.IdleBadges{Tags: []string{"Vtuber", "cozy"}}, want: []int64{1, 2}},
+		"all tags":     {idle: settings.IdleBadges{Tags: []string{"Vtuber", "cozy"}, MatchAllTags: true}, want: []int64{1}},
+		"other tag":    {idle: settings.IdleBadges{Tags: []string{"x"}}},
+		"excluded tag": {idle: settings.IdleBadges{ExcludedTags: []string{"x", "cozy"}}, want: []int64{2, 3}},
+		"excluded tag of a matching stream": {
+			idle: settings.IdleBadges{Tags: []string{"vtuber"}, ExcludedTags: []string{"cozy"}}, want: []int64{2},
+		},
 		"blacklist": {exclude: []string{"slots"}, want: []int64{1, 2}},
 	} {
 		var got []int64

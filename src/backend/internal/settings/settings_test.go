@@ -70,10 +70,11 @@ func TestSaveUsesCamelCase(t *testing.T) {
 
 func TestIdleBadgesNormalize(t *testing.T) {
 	b := IdleBadges{
-		Languages:   []string{"de", "EN", "xx", "DE", " zh_hk "},
-		Tags:        []string{"#Vtuber", "vtuber", " ", "Cozy Stream", "a", "b", "c", "d"},
-		Categories:  []string{" Art ", "Just Chatting", "art", ""},
-		Collections: []Collection{{Slug: "VTuber", Name: "VTubers"}, {Slug: "vtuber"}, {Slug: "a/b", Name: "x"}, {Slug: "djs"}},
+		Languages:    []string{"de", "EN", "xx", "DE", " zh_hk "},
+		Tags:         []string{"#Vtuber", "vtuber", " ", "Cozy Stream", "a", "b", "c", "d"},
+		ExcludedTags: []string{"#Loud", "loud", " ", "a", "b", "c", "d", "e"},
+		Categories:   []string{" Art ", "Just Chatting", "art", ""},
+		Collections:  []Collection{{Slug: "VTuber", Name: "VTubers"}, {Slug: "vtuber"}, {Slug: "a/b", Name: "x"}, {Slug: "djs"}},
 	}
 	b.Normalize()
 	if got := strings.Join(b.Languages, ","); got != "DE,EN,ZH_HK" {
@@ -81,6 +82,9 @@ func TestIdleBadgesNormalize(t *testing.T) {
 	}
 	if got := strings.Join(b.Tags, ","); got != "Vtuber,CozyStream,a,b,c" {
 		t.Errorf("tags = %s", got)
+	}
+	if got := strings.Join(b.ExcludedTags, ","); got != "Loud,a,b,c,d,e" {
+		t.Errorf("excluded tags = %s", got)
 	}
 	if got := strings.Join(b.Categories, ","); got != "Art,Just Chatting" {
 		t.Errorf("categories = %s", got)

@@ -238,9 +238,15 @@ type streamTag struct {
 	Name string `json:"name"`
 }
 
+type streamTags []streamTag
+
+func (t streamTags) has(name string) bool {
+	return slices.ContainsFunc(t, func(tag streamTag) bool { return strings.EqualFold(tag.Name, name) })
+}
+
 type collectionStream struct {
 	Game        *model.GameData `json:"game"`
-	Tags        []streamTag     `json:"freeformTags"`
+	Tags        streamTags      `json:"freeformTags"`
 	Broadcaster *struct {
 		model.UserData `json:",inline"`
 		Settings       *struct {
@@ -282,9 +288,12 @@ func (c *collectionStream) matches(s *settings.Settings) bool {
 	if c.Game != nil && slices.ContainsFunc(s.Exclude, func(name string) bool { return strings.EqualFold(name, c.Game.Name) }) {
 		return false
 	}
+	if slices.ContainsFunc(idle.ExcludedTags, c.Tags.has) {
+		return false
+	}
 	matching := 0
 	for _, tag := range idle.Tags {
-		if slices.ContainsFunc(c.Tags, func(t streamTag) bool { return strings.EqualFold(t.Name, tag) }) {
+		if c.Tags.has(tag) {
 			matching++
 		}
 	}

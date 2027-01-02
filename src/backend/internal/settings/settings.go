@@ -90,6 +90,8 @@ type IdleBadges struct {
 	Tags []string `json:"tags"`
 	// Streams need all tags instead of any of them.
 	MatchAllTags bool `json:"matchAllTags"`
+	// Streams with any of these tags are skipped.
+	ExcludedTags []string `json:"excludedTags"`
 	// In the order they are searched.
 	Categories []string `json:"categories"`
 	// Also search the categories Twitch recommends to the account.
@@ -127,6 +129,7 @@ func (b *IdleBadges) Normalize() {
 	})
 	b.Tags = cleaned(b.Tags, CleanTag)
 	b.Tags = b.Tags[:min(len(b.Tags), MaxIdleTags)]
+	b.ExcludedTags = cleaned(b.ExcludedTags, CleanTag)
 	b.Categories = cleaned(b.Categories, strings.TrimSpace)
 	collections := []Collection{}
 	for _, c := range b.Collections {
@@ -152,7 +155,8 @@ func CleanTag(tag string) string {
 func (b IdleBadges) Equal(o IdleBadges) bool {
 	return b.Enabled == o.Enabled && b.MatchAllTags == o.MatchAllTags && b.RecommendedCategories == o.RecommendedCategories &&
 		b.RecommendedCollections == o.RecommendedCollections && slices.Equal(b.Collections, o.Collections) &&
-		slices.Equal(b.Languages, o.Languages) && slices.Equal(b.Tags, o.Tags) && slices.Equal(b.Categories, o.Categories)
+		slices.Equal(b.Languages, o.Languages) && slices.Equal(b.Tags, o.Tags) &&
+		slices.Equal(b.ExcludedTags, o.ExcludedTags) && slices.Equal(b.Categories, o.Categories)
 }
 
 // cleaned applies clean to the values and drops empty ones and duplicates, ignoring case.

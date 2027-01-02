@@ -242,12 +242,16 @@
     }
   }
 
-  function cleanTag(typed: string) {
-    const { tags } = settings!.idleBadges;
+  function cleanTag(tags: string[], typed: string) {
     const tag = typed.replace(/[#\s]/g, '');
-    const known = listed(tags, tag);
-    if (!known && tag && tags.length >= MAX_IDLE_TAGS) return { error: `Only ${MAX_IDLE_TAGS} tags are possible` };
-    return known ?? tag;
+    return listed(tags, tag) ?? tag;
+  }
+
+  function findIdleTag(typed: string) {
+    const { tags } = settings!.idleBadges;
+    const tag = cleanTag(tags, typed);
+    if (tag && !tags.includes(tag) && tags.length >= MAX_IDLE_TAGS) return { error: `Only ${MAX_IDLE_TAGS} tags are possible` };
+    return tag;
   }
 
   function showNotifications(value: Notifications) {
@@ -494,11 +498,22 @@
             emptyText="Any stream."
             names={idle.tags}
             search={searchTags}
-            normalize={cleanTag}
+            normalize={findIdleTag}
             onchange={(tags) => updateIdle({ tags })}
           >
             {@render idleOption('matchAllTags', 'Only streams with all of these tags, instead of any')}
           </GameList>
+          <GameList
+            embedded
+            heading="h4"
+            title="Stream tag blacklist"
+            inputLabel="Tag"
+            emptyText="No tags."
+            names={idle.excludedTags}
+            search={searchTags}
+            normalize={(typed) => cleanTag(idle.excludedTags, typed)}
+            onchange={(excludedTags) => updateIdle({ excludedTags })}
+          />
         {/if}
       </div>
     </section>
