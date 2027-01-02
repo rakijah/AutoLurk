@@ -144,7 +144,7 @@ func TestIdleBadgesSetting(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{"priorityMode":"endingSoonest","idleBadges":{"enabled":true,"languages":["de","xx"],"tags":["#Cozy"],
-			"matchAllTags":true,"categories":["Art"],"recommendedCategories":true,
+			"matchAllTags":true,"excludedTags":["#Loud"],"categories":["Art"],"recommendedCategories":true,
 			"collections":[{"slug":"vtuber","name":"VTubers"}],"recommendedCollections":true}}`,
 		`{"priorityMode":"endingSoonest"}`,
 	} {
@@ -157,7 +157,8 @@ func TestIdleBadgesSetting(t *testing.T) {
 		}
 		got := a.settingsResponse().Settings.IdleBadges
 		if !got.Enabled || !got.MatchAllTags || !got.RecommendedCategories || !slices.Equal(got.Languages, []string{"DE"}) ||
-			!slices.Equal(got.Tags, []string{"Cozy"}) || !slices.Equal(got.Categories, []string{"Art"}) || !got.RecommendedCollections ||
+			!slices.Equal(got.Tags, []string{"Cozy"}) || !slices.Equal(got.ExcludedTags, []string{"Loud"}) ||
+			!slices.Equal(got.Categories, []string{"Art"}) || !got.RecommendedCollections ||
 			!slices.Equal(got.Collections, []settings.Collection{{Slug: "vtuber", Name: "VTubers"}}) {
 			t.Errorf("after %s: %+v", body, got)
 		}
