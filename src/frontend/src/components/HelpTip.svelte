@@ -5,11 +5,14 @@
   let {
     id,
     label,
+    text,
     children,
   }: {
     /** For the aria-describedby of the control the text is about. */
     id: string;
-    label: string;
+    label?: string;
+    /** Shown instead of the icon. */
+    text?: Snippet;
     children: Snippet;
   } = $props();
 
@@ -74,7 +77,9 @@
 <button
   bind:this={trigger}
   type="button"
-  aria-label="More about: {label}"
+  class={{ text }}
+  aria-label={text ? undefined : `More about: ${label}`}
+  aria-describedby={text ? id : undefined}
   popovertarget={id}
   popovertargetaction="show"
   onpointerenter={enter}
@@ -82,7 +87,7 @@
   onfocus={focus}
   onblur={() => schedule(hide, 0)}
 >
-  <CircleQuestionMark size={16} aria-hidden="true" />
+  {#if text}{@render text()}{:else}<CircleQuestionMark size={16} aria-hidden="true" />{/if}
 </button>
 <div
   bind:this={tip}
@@ -114,6 +119,15 @@
     color: var(--text);
   }
 
+  button.text {
+    inline-size: auto;
+    min-block-size: 0;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    cursor: default;
+  }
+
   .tip {
     position-area: block-end;
     position-try-fallbacks: flip-block;
@@ -127,6 +141,11 @@
     background: var(--surface);
     color: var(--text);
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+  }
+
+  /* Keeps the text below it reachable. */
+  button.text + .tip {
+    pointer-events: none;
   }
 
   @supports not (position-area: block-end) {
