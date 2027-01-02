@@ -16,6 +16,7 @@ export interface Progress {
   claimedDrops: number;
   totalDrops: number;
   campaignRemainingMinutes: number;
+  campaignRequiredMinutes: number;
   rewards: string;
   benefits: Benefit[];
   dropProgress: number;

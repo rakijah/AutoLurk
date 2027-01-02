@@ -229,17 +229,28 @@
       <div class="meter">
         <div class="row spread">
           <span id="drop-progress">Drop: {formatPercent(progress.dropProgress)}</span>
-          <span class="muted">{dayText(progress.repeats)}{progress.currentMinutes} of {progress.requiredMinutes} min</span>
+          <HelpTip id="drop-minutes">
+            {#snippet text()}
+              {dayText(progress.repeats)}{formatMinutes(progress.requiredMinutes - progress.currentMinutes)} left
+            {/snippet}
+            {progress.currentMinutes} of {progress.requiredMinutes} min
+          </HelpTip>
         </div>
         <progress value={progress.dropProgress} aria-labelledby="drop-progress"></progress>
       </div>
-      <div class="meter">
-        <div class="row spread">
-          <span id="campaign-progress">Campaign: {progress.claimedDrops} of {progress.totalDrops} drops claimed</span>
-          <span class="muted">{formatMinutes(progress.campaignRemainingMinutes)} left</span>
+      {#if progress.totalDrops > 1}
+        <div class="meter">
+          <div class="row spread">
+            <span id="campaign-progress">Campaign: {progress.claimedDrops} of {progress.totalDrops} drops claimed</span>
+            <HelpTip id="campaign-minutes">
+              {#snippet text()}{formatMinutes(progress.campaignRemainingMinutes)} left{/snippet}
+              {progress.campaignRequiredMinutes - progress.campaignRemainingMinutes} of {progress.campaignRequiredMinutes}
+              min
+            </HelpTip>
+          </div>
+          <progress value={progress.campaignProgress} aria-labelledby="campaign-progress"></progress>
         </div>
-        <progress value={progress.campaignProgress} aria-labelledby="campaign-progress"></progress>
-      </div>
+      {/if}
     </div>
   {/if}
 {/snippet}

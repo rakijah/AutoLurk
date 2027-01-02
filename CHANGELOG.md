@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format is based on 
 
 - A stream tag blacklist for idle channel badges. Streams with any of its tags are skipped, and a badge found while idle is canceled if its stream has one
 
+### Changed
+
+- Drop and campaign progress both show the time left, with the watched minutes in a tooltip. The campaign progress is hidden if the campaign has only one drop
+
 ## [2.5.0] - 2027-01-01
 
 ### Added
