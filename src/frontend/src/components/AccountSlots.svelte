@@ -1,8 +1,9 @@
 <script lang="ts">
   import { reasonText, watchSlots } from '../lib/channels';
-  import { dayText, formatPercent } from '../lib/format';
+  import { dayText, formatMinutes, formatPercent } from '../lib/format';
   import type { Account, OutsideWatch } from '../lib/types';
   import Avatar from './Avatar.svelte';
+  import HelpTip from './HelpTip.svelte';
 
   let { account }: { account: Account } = $props();
 
@@ -49,11 +50,14 @@
             <div class="meter small">
               <div class="row spread">
                 <span id="{id}-drop" class="wrap">{progress.rewards}</span>
-                <span class="muted">
-                  {dayText(progress.repeats)}{progress.currentMinutes} of {progress.requiredMinutes} min, {formatPercent(
-                    progress.dropProgress,
-                  )}
-                </span>
+                <HelpTip id="{id}-minutes">
+                  {#snippet text()}
+                    {dayText(progress.repeats)}{formatMinutes(progress.requiredMinutes - progress.currentMinutes)} left, {formatPercent(
+                      progress.dropProgress,
+                    )}
+                  {/snippet}
+                  {progress.currentMinutes} of {progress.requiredMinutes} min
+                </HelpTip>
               </div>
               <progress value={progress.dropProgress} aria-labelledby="{id}-drop"></progress>
             </div>

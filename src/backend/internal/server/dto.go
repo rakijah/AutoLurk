@@ -72,6 +72,7 @@ type progressDTO struct {
 	ClaimedDrops             int          `json:"claimedDrops"`
 	TotalDrops               int          `json:"totalDrops"`
 	CampaignRemainingMinutes int          `json:"campaignRemainingMinutes"`
+	CampaignRequiredMinutes  int          `json:"campaignRequiredMinutes"`
 	Rewards                  string       `json:"rewards"`
 	Benefits                 []benefitDTO `json:"benefits"`
 	DropProgress             float64      `json:"dropProgress"`
@@ -441,6 +442,7 @@ func progressOf(d *model.Drop) *progressDTO {
 		ClaimedDrops:             c.ClaimedDrops(),
 		TotalDrops:               c.TotalDrops(),
 		CampaignRemainingMinutes: max(c.RemainingMinutes(), 0),
+		CampaignRequiredMinutes:  c.RequiredMinutes(),
 		Rewards:                  d.RewardsText(),
 		Benefits:                 benefitsOf(d),
 		DropProgress:             d.Progress(),
