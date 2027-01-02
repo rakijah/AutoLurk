@@ -25,6 +25,7 @@ type fakeIdle struct {
 	collections      map[string][]int64
 	campaigns        map[int64]model.OwnedCampaign
 	status           map[int64]string
+	tags             map[int64]streamTags
 	minutes          int
 	repeats          int
 	progressErr      error
@@ -74,6 +75,10 @@ func (f *fakeIdle) collectionStreams(_ context.Context, slugs []string) ([]model
 		out = append(out, idleUsers(f.collections[slug]...)...)
 	}
 	return out, nil
+}
+
+func (f *fakeIdle) streamTags(context.Context, []int64) (map[int64]streamTags, error) {
+	return f.tags, f.failing["tags"]
 }
 
 func (f *fakeIdle) badges(_ context.Context, channelIDs []string) (ownedCampaignsResponse, error) {
@@ -392,6 +397,67 @@ func TestIdleBadgeContinuesStarted(t *testing.T) {
 	}
 }
 
+func TestIdleBadgeStartedWithExcludedTag(t *testing.T) {
+	m := newTestMiner(t)
+	m.Settings.IdleBadges.Categories = []string{"Art"}
+	m.Settings.IdleBadges.ExcludedTags = []string{"loud"}
+	m.Settings.AddStartedBadge(settings.StartedBadge{
+		CampaignID: "2", Channel: settings.ChannelEntry{ID: 2, Login: "channel2"}, EndsAt: time.Now().Add(time.Hour),
+	})
+	f := newFakeIdle(t, 1, 2)
+	f.live["Art"] = []int64{1}
+	f.tags = map[int64]streamTags{2: {{Name: "Loud"}}}
+	if got := findIdle(t, m, f); got != 1 {
+		t.Errorf("channel = %d, want another one than the started one", got)
+	}
+	f.tags = map[int64]streamTags{2: {{Name: "Cozy"}}}
+	if got := findIdle(t, m, f); got != 2 {
+		t.Errorf("channel = %d, want the started one without the tag", got)
+	}
+	f.failing["tags"] = &twitch.GQLError{Message: "failed"}
+	if got := findIdle(t, m, f); got != 1 {
+		t.Errorf("channel = %d, want the search to go on after the failed lookup", got)
+	}
+}
+
+func TestIdleBadgeCanceledByExcludedTag(t *testing.T) {
+	idleTest(t, func(t *testing.T, m *Miner, src *fakeIdle) {
+		src.tags = map[int64]streamTags{1: {{Name: "Loud"}}}
+		src.status[1] = "IN_PROGRESS"
+		idleFor(t, m, idleDelay+time.Minute)
+		trackFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 1)
+		m.Settings.IdleBadges.ExcludedTags = []string{"loud"}
+		src.failing["tags"] = &twitch.GQLError{Message: "failed"}
+		m.ApplyIdleSettings()
+		if err := m.trackIdleBadge(t.Context()); !isGQLError(err) {
+			t.Errorf("error = %v, want the failed lookup", err)
+		}
+		wantIdleChannel(t, m, 1)
+		delete(src.failing, "tags")
+		m.ApplyIdleSettings()
+		trackFor(t, m, watchInterval)
+		wantIdleChannel(t, m, 0)
+		idleFor(t, m, time.Minute)
+		wantIdleChannel(t, m, 2)
+		// The tag is added during the stream.
+		src.tags[2] = streamTags{{Name: "LOUD"}}
+		trackFor(t, m, 2*idlePollInterval)
+		wantIdleChannel(t, m, 0)
+	})
+}
+
+func TestStreamTags(t *testing.T) {
+	var d streamTagsData
+	data := `{"users":[{"id":"1","stream":{"id":"5","freeformTags":[{"name":"Cozy"}]}},{"id":"2","stream":null},null]}`
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.tags(); len(got) != 1 || !got[1].has("cozy") || got[1].has("loud") {
+		t.Errorf("tags = %v", got)
+	}
+}
+
 func TestIdleBadgeRenamedChannel(t *testing.T) {
 	m := newTestMiner(t)
 	m.Settings.IdleBadges.Categories = []string{"Art"}
@@ -441,6 +507,37 @@ func TestIdleStreamVars(t *testing.T) {
 	s.Tags = nil
 	if got := tags(idleStreamVars(s, "Art")); !equal(got, [][]string{nil}) {
 		t.Errorf("no tags: %v", got)
+	}
+}
+
+func TestRecommendedStreamsExcludedTags(t *testing.T) {
+	var d recommendedStreamsData
+	data := `{"game":{"streams":{"edges":[
+		{"node":{"freeformTags":[{"name":"VTuber"},{"name":"Cozy"}],"broadcaster":{"id":"1","login":"one"}}},
+		{"node":{"freeformTags":[{"name":"vtuber"}],"broadcaster":{"id":"2","login":"two"}}},
+		{"node":{"freeformTags":null,"broadcaster":{"id":"3","login":"three"}}},
+		{"node":{"broadcaster":null}},{"node":null}]}}}`
+	if err := json.Unmarshal([]byte(data), &d); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		excluded []string
+		want     []int64
+	}{
+		{nil, []int64{1, 2, 3}},
+		{[]string{"cozy"}, []int64{2, 3}},
+		{[]string{"x", "Vtuber"}, []int64{3}},
+	} {
+		var got []int64
+		for _, u := range d.users(tt.excluded) {
+			got = append(got, int64(u.ID))
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("without %v: channels = %v, want %v", tt.excluded, got, tt.want)
+		}
+	}
+	if got := (recommendedStreamsData{}).users(nil); got != nil {
+		t.Errorf("channels = %v without a category", got)
 	}
 }
 

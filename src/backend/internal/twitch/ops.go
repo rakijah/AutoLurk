@@ -167,6 +167,9 @@ var (
 	StreamStarts = raw("StreamStarts",
 		"query StreamStarts($ids: [ID!]) { users(ids: $ids) { id stream { id createdAt } } }")
 
+	StreamTags = raw("StreamTags",
+		"query StreamTags($ids: [ID!]) { users(ids: $ids) { id stream { id freeformTags { name } } } }")
+
 	DropSession = raw("DropSession",
 		"query DropSession($channelID: ID!) { currentUser { dropCurrentSession(channelID: $channelID) { dropID currentMinutesWatched channel { id name displayName } } } }")
 
@@ -191,7 +194,7 @@ var (
 	// RecommendedStreams needs a login to be sorted for the account.
 	RecommendedStreams = raw("RecommendedStreams",
 		"query RecommendedStreams($category: String!, $options: GameStreamOptions) { game(name: $category) { "+
-			"streams(first: 30, options: $options) { edges { node { "+
+			"streams(first: 30, options: $options) { edges { node { freeformTags { name } "+
 			"broadcaster { id login displayName profileImageURL(width: 70) } } } } } }").
 		With(Vars{"options": Vars{
 			"sort":                   "RELEVANCE",

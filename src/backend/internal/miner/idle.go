@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -99,6 +100,8 @@ type idleSource interface {
 	recommendedCollections(ctx context.Context) ([]string, error)
 	// collectionStreams is like streams for the slugs of collections.
 	collectionStreams(ctx context.Context, slugs []string) ([]model.UserData, error)
+	// streamTags returns the tags of the live channels.
+	streamTags(ctx context.Context, ids []int64) (map[int64]streamTags, error)
 	badges(ctx context.Context, channelIDs []string) (ownedCampaignsResponse, error)
 	progress(ctx context.Context, channelID int64) (channelProgressResponse, error)
 	playback(ctx context.Context, login string) (playbackToken, error)
@@ -149,11 +152,26 @@ type recommendedStreamsData struct {
 		Streams *struct {
 			Edges []struct {
 				Node *struct {
+					Tags        streamTags      `json:"freeformTags"`
 					Broadcaster *model.UserData `json:"broadcaster"`
 				} `json:"node"`
 			} `json:"edges"`
 		} `json:"streams"`
 	} `json:"game"`
+}
+
+// users returns the channels without an excluded tag, which Twitch can't filter by.
+func (d recommendedStreamsData) users(excludedTags []string) []model.UserData {
+	if d.Game == nil || d.Game.Streams == nil {
+		return nil
+	}
+	var out []model.UserData
+	for _, e := range d.Game.Streams.Edges {
+		if e.Node != nil && e.Node.Broadcaster != nil && !slices.ContainsFunc(excludedTags, e.Node.Tags.has) {
+			out = append(out, *e.Node.Broadcaster)
+		}
+	}
+	return out
 }
 
 func (t twitchIdle) streams(ctx context.Context, categories []string) ([]model.UserData, error) {
@@ -170,18 +188,46 @@ func (t twitchIdle) streams(ctx context.Context, categories []string) ([]model.U
 	lists := make([][]model.UserData, len(responses))
 	for i, r := range responses {
 		data, _ := twitch.Decode[recommendedStreamsData](r)
-		if data.Game == nil || data.Game.Streams == nil {
-			continue
-		}
-		for _, e := range data.Game.Streams.Edges {
-			if e.Node != nil && e.Node.Broadcaster != nil {
-				lists[i] = append(lists[i], *e.Node.Broadcaster)
-			}
-		}
+		lists[i] = data.users(t.m.Settings.IdleBadges.ExcludedTags)
 	}
 	var out []model.UserData
 	for _, category := range chunks(lists, max(1, len(lists)/max(1, len(categories)))) {
 		out = append(out, interleave(category)...)
+	}
+	return out, nil
+}
+
+type streamTagsData struct {
+	Users []*struct {
+		ID     twitch.Int `json:"id"`
+		Stream *struct {
+			Tags streamTags `json:"freeformTags"`
+		} `json:"stream"`
+	} `json:"users"`
+}
+
+func (d streamTagsData) tags() map[int64]streamTags {
+	out := map[int64]streamTags{}
+	for _, u := range d.Users {
+		if u != nil && u.Stream != nil {
+			out[int64(u.ID)] = u.Stream.Tags
+		}
+	}
+	return out
+}
+
+func (t twitchIdle) streamTags(ctx context.Context, ids []int64) (map[int64]streamTags, error) {
+	out := map[int64]streamTags{}
+	for _, part := range chunks(idStrings(ids), 100) {
+		r, err := t.m.anonGQL1(ctx, twitch.StreamTags.With(twitch.Vars{"ids": part}))
+		if err != nil {
+			return nil, err
+		}
+		data, ok := twitch.Data[streamTagsData](r)
+		if !ok || data.Users == nil {
+			return nil, &twitch.GQLError{Message: "Twitch didn't return the stream tags"}
+		}
+		maps.Copy(out, data.tags())
 	}
 	return out, nil
 }
@@ -343,13 +389,37 @@ func (m *Miner) clearIdleBadge() {
 func (m *Miner) ApplyIdleSettings() {
 	m.idle.message = ""
 	m.idle.nextSearch = time.Time{}
-	if m.idle.badge != nil {
+	if b := m.idle.badge; b != nil {
+		// The next check is due right away.
+		b.polledAt = time.Time{}
 		m.requestSwitch()
 	}
 }
 
-// trackIdleBadge updates the progress of the watched idle badge and stops watching once there is nothing left to earn
-// or it doesn't progress.
+// withoutExcludedTags removes the channels whose stream has a tag on the blacklist.
+func (m *Miner) withoutExcludedTags(ctx context.Context, src idleSource, users []model.UserData) ([]model.UserData, error) {
+	if len(users) == 0 || len(m.Settings.IdleBadges.ExcludedTags) == 0 {
+		return users, nil
+	}
+	ids := make([]int64, len(users))
+	for i, u := range users {
+		ids[i] = int64(u.ID)
+	}
+	tags, err := src.streamTags(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.UserData
+	for _, u := range users {
+		if !slices.ContainsFunc(m.Settings.IdleBadges.ExcludedTags, tags[int64(u.ID)].has) {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+// trackIdleBadge updates the progress of the watched idle badge and stops watching once there is nothing left to earn,
+// it doesn't progress or the stream has a tag on the blacklist.
 func (m *Miner) trackIdleBadge(ctx context.Context) error {
 	b := m.idle.badge
 	if b == nil || time.Since(b.polledAt) < idlePollInterval {
@@ -375,9 +445,21 @@ func (m *Miner) trackIdleBadge(ctx context.Context) error {
 			m.channelsChanged()
 		}
 	}
+	allowed, tagsErr := m.withoutExcludedTags(ctx, m.idle.source, []model.UserData{b.user})
+	if canceled(ctx) {
+		return ctx.Err()
+	}
+	if m.idle.badge != b {
+		return cmp.Or(err, tagsErr)
+	}
+	err = cmp.Or(err, tagsErr)
 	switch {
 	case b.campaign.Finished():
 		m.finishIdleBadge(b.campaign)
+		m.stopIdleBadge()
+	case tagsErr == nil && len(allowed) == 0:
+		m.printf("The stream of %s has a tag on the blacklist, looking for another channel", b.channel.Name())
+		m.skipIdle(b.channel.ID)
 		m.stopIdleBadge()
 	case !b.canStillFinish():
 		m.stopIdleBadge()
@@ -609,7 +691,8 @@ func (m *Miner) findIdleBadge(ctx context.Context, src idleSource) (*idleBadge, 
 	return nil, failed
 }
 
-// startedUsers looks up the channels of the started badges, which may have been renamed.
+// startedUsers looks up the channels of the started badges, which may have been renamed. Streams with a tag on the
+// blacklist are left out.
 func (m *Miner) startedUsers(ctx context.Context, src idleSource) ([]model.UserData, error) {
 	if len(m.Settings.StartedBadges) == 0 {
 		return nil, nil
@@ -633,7 +716,11 @@ func (m *Miner) startedUsers(ctx context.Context, src idleSource) ([]model.UserD
 	if changed {
 		m.channelsChanged()
 	}
-	return users, nil
+	allowed, err := m.withoutExcludedTags(ctx, src, users)
+	if err != nil {
+		m.logf("Stream tags of started badges unavailable: %v", err)
+	}
+	return allowed, err
 }
 
 // idleCategories returns the categories to search, without the ones on the blacklist. The ones from the settings are
