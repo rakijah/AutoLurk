@@ -85,6 +85,8 @@ type idleState struct {
 	waiting []*idleBadge
 	// searchNow makes the idle loop search as soon as the miner is idle. It stays set until the search is done.
 	searchNow bool
+	// checkTags is set while the tags of the watched stream have to be checked against changed settings.
+	checkTags bool
 	wake      event
 	// message is the last printed search result, empty after a badge was found.
 	message string
@@ -389,6 +391,7 @@ func (m *Miner) clearIdleBadge() {
 func (m *Miner) ApplyIdleSettings() {
 	m.idle.message = ""
 	m.idle.nextSearch = time.Time{}
+	m.idle.checkTags = true
 	if b := m.idle.badge; b != nil {
 		// The next check is due right away.
 		b.polledAt = time.Time{}
@@ -419,7 +422,7 @@ func (m *Miner) withoutExcludedTags(ctx context.Context, src idleSource, users [
 }
 
 // trackIdleBadge updates the progress of the watched idle badge and stops watching once there is nothing left to earn,
-// it doesn't progress or the stream has a tag on the blacklist.
+// it doesn't progress or changed settings exclude the stream.
 func (m *Miner) trackIdleBadge(ctx context.Context) error {
 	b := m.idle.badge
 	if b == nil || time.Since(b.polledAt) < idlePollInterval {
@@ -445,19 +448,27 @@ func (m *Miner) trackIdleBadge(ctx context.Context) error {
 			m.channelsChanged()
 		}
 	}
-	allowed, tagsErr := m.withoutExcludedTags(ctx, m.idle.source, []model.UserData{b.user})
-	if canceled(ctx) {
-		return ctx.Err()
+	excluded := false
+	if m.idle.checkTags {
+		m.idle.checkTags = false
+		allowed, tagsErr := m.withoutExcludedTags(ctx, m.idle.source, []model.UserData{b.user})
+		if canceled(ctx) {
+			return ctx.Err()
+		}
+		if tagsErr != nil {
+			m.idle.checkTags = true
+		}
+		err = cmp.Or(err, tagsErr)
+		if m.idle.badge != b {
+			return err
+		}
+		excluded = tagsErr == nil && len(allowed) == 0
 	}
-	if m.idle.badge != b {
-		return cmp.Or(err, tagsErr)
-	}
-	err = cmp.Or(err, tagsErr)
 	switch {
 	case b.campaign.Finished():
 		m.finishIdleBadge(b.campaign)
 		m.stopIdleBadge()
-	case tagsErr == nil && len(allowed) == 0:
+	case excluded:
 		m.printf("The stream of %s has a tag on the blacklist, looking for another channel", b.channel.Name())
 		m.skipIdle(b.channel.ID)
 		m.stopIdleBadge()

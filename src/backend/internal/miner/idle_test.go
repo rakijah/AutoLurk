@@ -26,6 +26,7 @@ type fakeIdle struct {
 	campaigns        map[int64]model.OwnedCampaign
 	status           map[int64]string
 	tags             map[int64]streamTags
+	tagRequests      int
 	minutes          int
 	repeats          int
 	progressErr      error
@@ -78,6 +79,7 @@ func (f *fakeIdle) collectionStreams(_ context.Context, slugs []string) ([]model
 }
 
 func (f *fakeIdle) streamTags(context.Context, []int64) (map[int64]streamTags, error) {
+	f.tagRequests++
 	return f.tags, f.failing["tags"]
 }
 
@@ -435,14 +437,20 @@ func TestIdleBadgeCanceledByExcludedTag(t *testing.T) {
 		}
 		wantIdleChannel(t, m, 1)
 		delete(src.failing, "tags")
-		m.ApplyIdleSettings()
-		trackFor(t, m, watchInterval)
+		trackFor(t, m, 2*idlePollInterval)
 		wantIdleChannel(t, m, 0)
 		idleFor(t, m, time.Minute)
 		wantIdleChannel(t, m, 2)
-		// The tag is added during the stream.
-		src.tags[2] = streamTags{{Name: "LOUD"}}
+		src.tagRequests = 0
 		trackFor(t, m, 2*idlePollInterval)
+		wantIdleChannel(t, m, 2)
+		if src.tagRequests != 0 {
+			t.Errorf("looked up the tags %d times without changed settings", src.tagRequests)
+		}
+		src.tags[2] = streamTags{{Name: "Quiet"}}
+		m.Settings.IdleBadges.ExcludedTags = []string{"quiet"}
+		m.ApplyIdleSettings()
+		trackFor(t, m, watchInterval)
 		wantIdleChannel(t, m, 0)
 	})
 }
